@@ -89,6 +89,65 @@ MogLogTheme {
 
 This means the UI currently proves that Compose and the AI service work, but it does not yet expose the full workout-plan system.
 
+## Frontend Layout
+
+The current frontend is intentionally small and is built with Jetpack Compose. There are no XML layout files for the main screen. Instead, the screen is described directly in Kotlin code inside `MainActivity.kt`.
+
+The visible UI tree looks like this:
+
+```text
+MainActivity
+  -> MogLogTheme
+     -> Scaffold
+        -> AiTestScreen
+           -> Column
+              -> OutlinedTextField
+              -> Button
+              -> Text: "Antwort:"
+              -> Text: AI response or fallback text
+              -> Text: error message, only when an error exists
+```
+
+`MainActivity` is responsible for starting the Compose UI. It calls `enableEdgeToEdge()` so the app can draw behind the system bars, then calls `setContent { ... }` to render the screen.
+
+`MogLogTheme` wraps the app in the Material 3 theme from `ui/theme/`. This gives the UI access to the app's color scheme and typography. On Android 12 and newer, the theme can use dynamic system colors. On older Android versions, it falls back to the purple/pink light and dark color schemes defined in `Color.kt`.
+
+`Scaffold` is the outer Material layout container. In this app it does not yet define a top bar, bottom bar, floating action button, drawer, or snackbar. Its main job right now is to provide correct inner padding, especially because edge-to-edge mode is enabled.
+
+`AiTestScreen` is the actual screen content:
+
+- The root layout is a `Column`.
+- The column fills the available screen with `fillMaxSize()`.
+- The content has `16.dp` padding on all sides.
+- Child elements are separated with `Arrangement.spacedBy(12.dp)`.
+- The text input and button both use `fillMaxWidth()`, so they stretch across the available content width.
+
+The text field is an `OutlinedTextField` labeled `Nachricht`. It stores the user's input in `inputText`. It is disabled while a request is loading so the user cannot edit the message during submission.
+
+The submit button starts the AI request. While the request is running, the button text changes from `Submit` to `Sende...`, and the button is disabled. If the input is blank, the screen shows the validation message `Bitte gib eine Nachricht ein.`
+
+Below the button, the screen always shows `Antwort:` and then either:
+
+- `Noch keine Antwort` when nothing has been returned yet.
+- The response text from the AI service.
+
+If an exception or validation error exists, the screen shows a separate error line. That error text uses `MaterialTheme.colorScheme.error`, so the color comes from the active Material theme.
+
+Compose state is handled directly in the composable:
+
+- `inputText`, `responseText`, and `errorText` use `rememberSaveable`, so they can survive simple activity recreation such as rotation.
+- `isLoading` uses `remember`, so it only represents the current in-memory UI state.
+- `rememberCoroutineScope` gives the button a coroutine scope for the API call.
+
+The frontend currently has no navigation, no ViewModel, and no screen for onboarding, exercise browsing, or generated workout plans. Those backend/domain pieces exist, but they are not connected to the UI yet. A future layout would likely add screens such as:
+
+- Onboarding/profile setup.
+- Training preferences.
+- Generated workout plan overview.
+- Workout day detail.
+- Exercise library.
+- AI fitness chat or coaching screen.
+
 ## AI Chat Flow
 
 The AI client lives in:
