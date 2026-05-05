@@ -2,6 +2,8 @@
 
 MogLog ist eine Android-App fuer Fitness- und Trainingsplanung. Das aktuelle Frontend ist ein Jetpack-Compose-Prototyp mit fuenf Hauptseiten und einem schwebenden AI-Coach-Chat.
 
+Die ausfuehrlichere Projektbeschreibung mit Backend-, Domain-, Datenbank- und AI-Service-Details liegt daneben in [README_BACKEND.md](README_BACKEND.md).
+
 ## Frontend Kurzfassung
 
 Das Frontend ist komplett mit Jetpack Compose gebaut. Es gibt fuer die Hauptoberflaeche keine XML-Layouts. Die UI besteht aus Kotlin-Funktionen mit `@Composable`.
