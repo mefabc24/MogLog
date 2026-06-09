@@ -77,6 +77,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.room.Room
+import com.leet.moglog.chat.AiChatRepository.Companion.ROLE_ASSISTANT
+import com.leet.moglog.chat.AiChatRepository.Companion.ROLE_USER
+import com.leet.moglog.chat.AiChatSession
 import com.leet.moglog.chat.AiChatRepository
 import com.leet.moglog.common.enums.Equipment
 import com.leet.moglog.exercise.Exercise
@@ -109,6 +112,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
+import java.util.UUID
 import kotlin.math.ceil
 
 private val Background = Color(0xFF090909)
@@ -1222,27 +1226,70 @@ private fun DarkTextField(
 }
 
 private data class ChatMessage(
+    val id: UUID = UUID.randomUUID(),
     val role: String,
     val content: String
+)
+
+private data class ChatStateSnapshot(
+    val sessions: List<AiChatSession>,
+    val activeSession: AiChatSession,
+    val messages: List<ChatMessage>
 )
 
 @Composable
 private fun AiScreen(services: MogLogServices) {
     var input by remember { mutableStateOf("") }
     val scrollState = rememberScrollState()
-    val messages = remember {
-        mutableStateListOf(
-            ChatMessage(
-                role = "assistant",
-                content = "Neural coach online. Ask a fitness question or enter a training command."
-            )
-        )
-    }
+    var sessions by remember { mutableStateOf<List<AiChatSession>>(emptyList()) }
+    var activeSession by remember { mutableStateOf<AiChatSession?>(null) }
+    var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var isWaiting by remember { mutableStateOf(false) }
     var isTyping by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val isBusy = isWaiting || isTyping
+
+    fun greetingMessage(): ChatMessage {
+        return ChatMessage(
+            id = UUID.nameUUIDFromBytes("coach-greeting".toByteArray()),
+            role = ROLE_ASSISTANT,
+            content = "Neural coach online. Ask a fitness question or enter a training command."
+        )
+    }
+
+    suspend fun loadChatState(sessionId: UUID? = null) {
+        val snapshot = withContext(Dispatchers.IO) {
+            val loadedSessions = services.aiChatRepository.listSessions()
+            val session = sessionId?.let { id ->
+                loadedSessions.firstOrNull { it.id == id }
+            } ?: loadedSessions.firstOrNull() ?: services.aiChatRepository.createSession()
+
+            val refreshedSessions = services.aiChatRepository.listSessions()
+            val persistedMessages = services.aiChatRepository.listMessages(session.id)
+                .map { message ->
+                    ChatMessage(
+                        id = message.id,
+                        role = message.role,
+                        content = message.content
+                    )
+                }
+
+            ChatStateSnapshot(
+                sessions = refreshedSessions,
+                activeSession = session,
+                messages = if (persistedMessages.isEmpty()) listOf(greetingMessage()) else persistedMessages
+            )
+        }
+
+        sessions = snapshot.sessions
+        activeSession = snapshot.activeSession
+        messages = snapshot.messages
+    }
+
+    LaunchedEffect(Unit) {
+        loadChatState()
+    }
 
     LaunchedEffect(messages.size, messages.lastOrNull()?.content, isWaiting, isTyping) {
         delay(40)
@@ -1252,21 +1299,53 @@ private fun AiScreen(services: MogLogServices) {
     fun animateAssistantResponse(answer: String) {
         scope.launch {
             isTyping = true
-            messages.add(ChatMessage("assistant", ""))
-            val messageIndex = messages.lastIndex
+            val assistantMessageId = UUID.randomUUID()
+            messages = messages + ChatMessage(
+                id = assistantMessageId,
+                role = ROLE_ASSISTANT,
+                content = ""
+            )
             val step = maxOf(1, ceil(answer.length / 90.0).toInt())
             var cursor = 0
 
             while (cursor < answer.length) {
                 cursor = (cursor + step).coerceAtMost(answer.length)
-                messages[messageIndex] = ChatMessage(
-                    role = "assistant",
-                    content = answer.take(cursor)
-                )
+                messages = messages.map { message ->
+                    if (message.id == assistantMessageId) {
+                        message.copy(content = answer.take(cursor))
+                    } else {
+                        message
+                    }
+                }
                 delay(18)
             }
 
+            activeSession?.let { session ->
+                withContext(Dispatchers.IO) {
+                    services.aiChatRepository.addMessage(session.id, ROLE_ASSISTANT, answer)
+                }
+                loadChatState(session.id)
+            }
             isTyping = false
+        }
+    }
+
+    fun createNewChat() {
+        if (isBusy) return
+
+        scope.launch {
+            val session = withContext(Dispatchers.IO) {
+                services.aiChatRepository.createSession()
+            }
+            loadChatState(session.id)
+        }
+    }
+
+    fun openChat(session: AiChatSession) {
+        if (isBusy || session.id == activeSession?.id) return
+
+        scope.launch {
+            loadChatState(session.id)
         }
     }
 
@@ -1300,10 +1379,16 @@ private fun AiScreen(services: MogLogServices) {
                         }
                         input = ""
                         errorText = null
-                        messages.add(ChatMessage("user", message))
+                        val session = activeSession ?: return@TextButton
+                        messages = messages.filterNot { it.id == greetingMessage().id } +
+                            ChatMessage(role = ROLE_USER, content = message)
                         scope.launch {
                             isWaiting = true
                             try {
+                                withContext(Dispatchers.IO) {
+                                    services.aiChatRepository.addMessage(session.id, ROLE_USER, message)
+                                }
+                                loadChatState(session.id)
                                 val answer = withContext(Dispatchers.IO) {
                                     services.aiService.sendMessage(message)
                                 }
@@ -1311,7 +1396,10 @@ private fun AiScreen(services: MogLogServices) {
                             } catch (error: Exception) {
                                 val text = error.message ?: "Unbekannter Fehler"
                                 errorText = text
-                                messages.add(ChatMessage("assistant", "Fehler: $text"))
+                                messages = messages + ChatMessage(
+                                    role = ROLE_ASSISTANT,
+                                    content = "Fehler: $text"
+                                )
                             } finally {
                                 isWaiting = false
                             }
@@ -1330,10 +1418,16 @@ private fun AiScreen(services: MogLogServices) {
     ) {
         AiTitlePanel()
         AiStatusBar()
+        ChatSessionBar(
+            sessions = sessions,
+            activeSession = activeSession,
+            onNewChat = ::createNewChat,
+            onOpenChat = ::openChat
+        )
         messages.forEachIndexed { index, message ->
             MessageBubble(
                 message = message,
-                showCursor = isTyping && index == messages.lastIndex && message.role == "assistant"
+                showCursor = isTyping && index == messages.lastIndex && message.role == ROLE_ASSISTANT
             )
         }
         if (isWaiting) {
@@ -1341,6 +1435,71 @@ private fun AiScreen(services: MogLogServices) {
         }
         errorText?.let {
             Text(text = it, color = Danger)
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun ChatSessionBar(
+    sessions: List<AiChatSession>,
+    activeSession: AiChatSession?,
+    onNewChat: () -> Unit,
+    onOpenChat: (AiChatSession) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                modifier = Modifier.weight(1f),
+                text = "CHAT MEMORY",
+                color = Primary,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Primary)
+                    .clickable(onClick = onNewChat)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "NEW",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                )
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            sessions.take(5).forEach { session ->
+                val active = session.id == activeSession?.id
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (active) PrimarySoft else Surface)
+                        .border(BorderStroke(1.dp, if (active) Primary else Border), RoundedCornerShape(2.dp))
+                        .clickable { onOpenChat(session) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = session.title.uppercase(),
+                        color = if (active) Accent else TextMuted,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    )
+                }
+            }
         }
     }
 }
