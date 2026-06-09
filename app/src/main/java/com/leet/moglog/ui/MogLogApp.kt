@@ -829,6 +829,17 @@ private fun LibraryScreen(services: MogLogServices) {
     var query by remember { mutableStateOf("") }
     var difficulty by remember { mutableStateOf<Difficulty?>(null) }
     var equipment by remember { mutableStateOf<Equipment?>(null) }
+    var entered by remember { mutableStateOf(false) }
+    val introAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(420),
+        label = "library-intro-alpha"
+    )
+    val introOffset by animateFloatAsState(
+        targetValue = if (entered) 0f else 16f,
+        animationSpec = tween(420),
+        label = "library-intro-offset"
+    )
     val allExercises = remember { services.exerciseRepository.getAllExercises() }
     val filteredExercises = remember(query, difficulty, equipment) {
         val normalizedQuery = query.trim()
@@ -848,6 +859,10 @@ private fun LibraryScreen(services: MogLogServices) {
         )
     }
 
+    LaunchedEffect(Unit) {
+        entered = true
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -856,7 +871,11 @@ private fun LibraryScreen(services: MogLogServices) {
                     listOf(Background, Color(0xFF171111), Background)
                 )
             )
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp)
+            .graphicsLayer {
+                alpha = introAlpha
+                translationY = introOffset
+            },
         contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
