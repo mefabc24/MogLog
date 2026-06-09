@@ -1350,6 +1350,18 @@ private fun AiScreen(services: MogLogServices) {
         }
     }
 
+    fun deleteCurrentChat() {
+        val session = activeSession ?: return
+        if (isBusy) return
+
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                services.aiChatRepository.deleteSession(session.id)
+            }
+            loadChatState()
+        }
+    }
+
     AppScreen(
         scrollState = scrollState,
         footer = {
@@ -1432,7 +1444,8 @@ private fun AiScreen(services: MogLogServices) {
             sessions = sessions,
             activeSession = activeSession,
             onNewChat = ::createNewChat,
-            onOpenChat = ::openChat
+            onOpenChat = ::openChat,
+            onDeleteActive = ::deleteCurrentChat
         )
         messages.forEachIndexed { index, message ->
             MessageBubble(
@@ -1455,7 +1468,8 @@ private fun ChatSessionBar(
     sessions: List<AiChatSession>,
     activeSession: AiChatSession?,
     onNewChat: () -> Unit,
-    onOpenChat: (AiChatSession) -> Unit
+    onOpenChat: (AiChatSession) -> Unit,
+    onDeleteActive: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -1480,6 +1494,20 @@ private fun ChatSessionBar(
                 Text(
                     text = "NEW",
                     color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(2.dp))
+                    .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
+                    .clickable(onClick = onDeleteActive)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "DEL",
+                    color = TextMuted,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
                 )
             }
