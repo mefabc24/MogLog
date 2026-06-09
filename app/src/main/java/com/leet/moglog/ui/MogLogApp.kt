@@ -1155,15 +1155,24 @@ private fun <T> ChipGroup(
         ) {
             options.forEach { option ->
                 val active = option == selected
-                TextButton(
+                Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(2.dp))
                         .background(if (active) PrimarySoft else Surface)
-                        .border(BorderStroke(1.dp, if (active) Primary else Border), RoundedCornerShape(2.dp)),
-                    onClick = { onSelect(option) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary)
+                        .border(BorderStroke(1.dp, if (active) Primary else Border), RoundedCornerShape(2.dp))
+                        .clickable { onSelect(option) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(title(option).uppercase(), fontWeight = FontWeight.Black)
+                    Text(
+                        text = title(option).uppercase(),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    )
                 }
             }
         }
