@@ -77,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.room.Room
+import com.leet.moglog.chat.AiChatRepository
 import com.leet.moglog.common.enums.Equipment
 import com.leet.moglog.exercise.Exercise
 import com.leet.moglog.exercise.ExerciseFilterService
@@ -144,6 +145,7 @@ class MogLogServices(context: Context) {
     )
     val exerciseRepository = ExerciseRepository(JsonService(appContext))
     val exerciseFilterService = ExerciseFilterService()
+    val aiChatRepository = AiChatRepository(database.aiChatDao())
     val aiService = AiService()
 }
 

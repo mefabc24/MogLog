@@ -3,6 +3,9 @@ package com.leet.moglog.infrastructure.database
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.leet.moglog.chat.AiChatDao
+import com.leet.moglog.chat.AiChatMessage
+import com.leet.moglog.chat.AiChatSession
 import com.leet.moglog.profile.TrainingProfile
 import com.leet.moglog.profile.TrainingProfileDao
 import com.leet.moglog.infrastructure.database.converter.CommonConverters
@@ -23,9 +26,11 @@ import com.leet.moglog.workout.WorkoutLogDao
         UserProfile::class,
         UserPreferences::class,
         WorkoutPlan::class,
-        WorkoutLog::class
+        WorkoutLog::class,
+        AiChatSession::class,
+        AiChatMessage::class
     ],
-    version = 2
+    version = 3
 )
 
 @TypeConverters(
@@ -41,4 +46,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun userPreferencesDao(): UserPreferencesDao
     abstract fun workoutPlanDao(): WorkoutPlanDao
     abstract fun workoutLogDao(): WorkoutLogDao
+    abstract fun aiChatDao(): AiChatDao
 }
