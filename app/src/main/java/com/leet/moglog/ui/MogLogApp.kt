@@ -1211,12 +1211,8 @@ private fun AiScreen(services: MogLogServices) {
             }
         }
     ) {
-        Hero(kicker = "Neural Coach", title = "Neural Coach", subtitle = "V2.04")
-        FeatureCard(
-            title = "Connection Secure",
-            description = "Encrypted fitness-only coaching channel online.",
-            badge = "Live"
-        )
+        AiTitlePanel()
+        AiStatusBar()
         messages.forEachIndexed { index, message ->
             MessageBubble(
                 message = message,
@@ -1229,6 +1225,84 @@ private fun AiScreen(services: MogLogServices) {
         errorText?.let {
             Text(text = it, color = Danger)
         }
+    }
+}
+
+@Composable
+private fun AiTitlePanel() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .background(Primary)
+        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "NEURAL COACH",
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black)
+                )
+                Text(
+                    text = "V2.04",
+                    color = Accent,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black)
+                )
+            }
+            LiveChip()
+        }
+    }
+}
+
+@Composable
+private fun LiveChip() {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(2.dp))
+            .border(BorderStroke(1.dp, Primary), RoundedCornerShape(2.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Color(0xFF7BE28D))
+        )
+        Text(
+            text = "LIVE",
+            color = TextMuted,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+        )
+    }
+}
+
+@Composable
+private fun AiStatusBar() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0x6B2A2A2A))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        Text(
+            text = "CONNECTION_SECURE : ENCRYPTED",
+            color = TextMuted,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold)
+        )
     }
 }
 
