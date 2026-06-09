@@ -38,8 +38,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -283,19 +285,45 @@ private fun AppScreen(
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScopeAlias.() -> Unit
 ) {
+    var entered by remember { mutableStateOf(false) }
+    val introAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(420),
+        label = "screen-intro-alpha"
+    )
+    val introOffset by animateFloatAsState(
+        targetValue = if (entered) 0f else 16f,
+        animationSpec = tween(420),
+        label = "screen-intro-offset"
+    )
+
+    LaunchedEffect(Unit) {
+        entered = true
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Background)
+            .background(
+                Brush.linearGradient(
+                    listOf(Background, Color(0xFF171111), Background)
+                )
+            )
             .imePadding()
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(horizontal = 20.dp)
+                .padding(top = 12.dp, bottom = 24.dp)
+                .graphicsLayer {
+                    alpha = introAlpha
+                    translationY = introOffset
+                },
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            AppHeader()
             ColumnScopeAlias.content()
         }
 
@@ -303,8 +331,13 @@ private fun AppScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Background)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xE0101010), Color(0xC2171111))
+                        )
+                    )
+                    .border(BorderStroke(1.dp, Border))
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 it()
             }
@@ -313,6 +346,56 @@ private fun AppScreen(
 }
 
 private object ColumnScopeAlias
+
+@Composable
+private fun AppHeader() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Menu,
+            contentDescription = "Menu",
+            tint = Primary,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(
+            modifier = Modifier.weight(1f),
+            text = "MOG LOG",
+            color = Primary,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
+        )
+        Row(
+            modifier = Modifier
+                .height(34.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .border(BorderStroke(2.dp, Border), RoundedCornerShape(2.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xB82A2A2A), Color(0x75141414))
+                    )
+                )
+                .padding(horizontal = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Security,
+                contentDescription = "Secure",
+                tint = Primary,
+                modifier = Modifier.size(17.dp)
+            )
+            Text(
+                text = "AES",
+                color = TextMuted,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+            )
+        }
+    }
+}
 
 @Composable
 private fun Hero(kicker: String, title: String, subtitle: String? = null) {
@@ -359,37 +442,54 @@ private fun FeatureCard(
     badge: String,
     footer: String? = null
 ) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(2.dp))
-            .background(Surface)
+            .background(
+                Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0f to Color(0x942A2A2A),
+                        0.58f to Color(0x571E1E1E),
+                        1f to Color(0x2E101010)
+                    )
+                )
+            )
             .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
-            .border(BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(2.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    modifier = Modifier.weight(1f),
+                    text = title.uppercase(),
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
+                )
+                Badge(text = badge)
+            }
             Text(
-                modifier = Modifier.weight(1f),
-                text = title.uppercase(),
-                color = TextPrimary,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
-            )
-            Badge(text = badge)
-        }
-        Text(
-            text = description,
-            color = TextMuted,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        footer?.let {
-            Text(
-                text = it.uppercase(),
+                text = description,
                 color = TextMuted,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold)
+                style = MaterialTheme.typography.bodyMedium
             )
+            footer?.let {
+                Text(
+                    text = it.uppercase(),
+                    color = TextMuted,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold)
+                )
+            }
         }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(Primary)
+        )
     }
 }
 
@@ -398,14 +498,17 @@ private fun Badge(text: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(2.dp))
-            .background(PrimarySoft)
-            .border(BorderStroke(1.dp, Primary), RoundedCornerShape(2.dp))
-            .padding(horizontal = 9.dp, vertical = 5.dp)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xE05A181B), Color(0x9E300E10))
+                )
+            )
+            .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
         Text(
             text = text.replace('_', ' ').uppercase(),
-            color = Accent,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+            color = Primary,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
         )
     }
 }
