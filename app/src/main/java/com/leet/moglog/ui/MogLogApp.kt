@@ -1,7 +1,18 @@
 package com.leet.moglog.ui
 
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -167,24 +179,33 @@ fun MogLogApp() {
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            when (destination) {
-                Destination.Dashboard -> DashboardScreen(
-                    services = services,
-                    refreshKey = refreshKey,
-                    onOpen = { destination = it }
-                )
-                Destination.Workouts -> WorkoutsScreen(
-                    services = services,
-                    refreshKey = refreshKey,
-                    onChanged = { refreshKey++ },
-                    onOpenOnboarding = { destination = Destination.Dashboard }
-                )
-                Destination.Library -> LibraryScreen(services)
-                Destination.Ai -> AiScreen(services)
-                Destination.Profile -> ProfileScreen(
-                    services = services,
-                    refreshKey = refreshKey
-                )
+            AnimatedContent(
+                targetState = destination,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(180)) togetherWith
+                        fadeOut(animationSpec = tween(140))
+                },
+                label = "destination-content"
+            ) { activeDestination ->
+                when (activeDestination) {
+                    Destination.Dashboard -> DashboardScreen(
+                        services = services,
+                        refreshKey = refreshKey,
+                        onOpen = { destination = it }
+                    )
+                    Destination.Workouts -> WorkoutsScreen(
+                        services = services,
+                        refreshKey = refreshKey,
+                        onChanged = { refreshKey++ },
+                        onOpenOnboarding = { destination = Destination.Dashboard }
+                    )
+                    Destination.Library -> LibraryScreen(services)
+                    Destination.Ai -> AiScreen(services)
+                    Destination.Profile -> ProfileScreen(
+                        services = services,
+                        refreshKey = refreshKey
+                    )
+                }
             }
         }
     }
@@ -206,14 +227,33 @@ private fun BottomNavigationBar(
     ) {
         Destination.entries.forEach { destination ->
             val active = destination == selected
+            val backgroundColor by animateColorAsState(
+                targetValue = if (active) Primary else Color.Transparent,
+                animationSpec = tween(180),
+                label = "tab-background"
+            )
+            val contentColor by animateColorAsState(
+                targetValue = if (active) Color.White else TextMuted,
+                animationSpec = tween(180),
+                label = "tab-content"
+            )
+            val tabScale by animateFloatAsState(
+                targetValue = if (active) 1.04f else 1f,
+                animationSpec = tween(180),
+                label = "tab-scale"
+            )
             TextButton(
                 modifier = Modifier
                     .weight(1f)
                     .height(54.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(if (active) Primary else Color.Transparent),
+                    .graphicsLayer {
+                        scaleX = tabScale
+                        scaleY = tabScale
+                    }
+                    .background(backgroundColor),
                 colors = ButtonDefaults.textButtonColors(
-                    contentColor = if (active) Color.White else TextMuted
+                    contentColor = contentColor
                 ),
                 onClick = { onSelected(destination) }
             ) {
@@ -427,6 +467,25 @@ private fun DashboardScreen(
     val progressPercent = if (plan == null) 0 else (completedThisCycle * 100) / totalSessions
     val cycleNumber = if (plan == null) 0 else state.logs.size / totalSessions + 1
     val nextWorkout = plan?.workouts?.getOrNull(completedThisCycle)
+    val pulse = rememberInfiniteTransition(label = "dashboard-pulse")
+    val progressScale by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.035f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1700),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "progress-scale"
+    )
+    val progressGlowAlpha by pulse.animateFloat(
+        initialValue = 0.18f,
+        targetValue = 0.42f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1700),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "progress-glow"
+    )
 
     AppScreen {
         Hero(
@@ -441,12 +500,20 @@ private fun DashboardScreen(
             Box(
                 modifier = Modifier
                     .size(164.dp)
+                    .graphicsLayer {
+                        scaleX = progressScale
+                        scaleY = progressScale
+                    }
                     .clip(RoundedCornerShape(90.dp))
-                    .background(Primary.copy(alpha = 0.18f))
+                    .background(Primary.copy(alpha = progressGlowAlpha))
             )
             Column(
                 modifier = Modifier
                     .size(150.dp)
+                    .graphicsLayer {
+                        scaleX = progressScale
+                        scaleY = progressScale
+                    }
                     .clip(RoundedCornerShape(90.dp))
                     .border(BorderStroke(10.dp, Primary), RoundedCornerShape(90.dp))
                     .background(Color(0x70101010)),
