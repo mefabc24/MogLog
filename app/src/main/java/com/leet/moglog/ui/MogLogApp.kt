@@ -1,0 +1,1057 @@
+package com.leet.moglog.ui
+
+import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.room.Room
+import com.leet.moglog.common.enums.Equipment
+import com.leet.moglog.exercise.Exercise
+import com.leet.moglog.exercise.ExerciseFilterService
+import com.leet.moglog.exercise.ExerciseRepository
+import com.leet.moglog.exercise.enums.Difficulty
+import com.leet.moglog.infrastructure.ai.AiService
+import com.leet.moglog.infrastructure.database.AppDatabase
+import com.leet.moglog.infrastructure.json.JsonService
+import com.leet.moglog.onboarding.OnboardingService
+import com.leet.moglog.profile.TrainingProfile
+import com.leet.moglog.profile.TrainingProfileRepository
+import com.leet.moglog.profile.enums.FitnessLevel
+import com.leet.moglog.profile.enums.PrimaryGoal
+import com.leet.moglog.profile.enums.TrainingFocus
+import com.leet.moglog.profile.enums.TrainingLocation
+import com.leet.moglog.profile.enums.TrainingStyle
+import com.leet.moglog.user.UserProfile
+import com.leet.moglog.user.UserProfileRepository
+import com.leet.moglog.user.enums.Gender
+import com.leet.moglog.workout.Workout
+import com.leet.moglog.workout.WorkoutLog
+import com.leet.moglog.workout.WorkoutLogRepository
+import com.leet.moglog.workout.WorkoutPlan
+import com.leet.moglog.workout.WorkoutPlanGenerator
+import com.leet.moglog.workout.WorkoutPlanRepository
+import com.leet.moglog.workout.WorkoutTemplateRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
+
+private val Background = Color(0xFF090909)
+private val Surface = Color(0xFF1D1D1F)
+private val SurfaceSoft = Color(0xFF2A2A2D)
+private val Primary = Color(0xFFE22B2F)
+private val PrimaryDark = Color(0xFF8D1E22)
+private val PrimarySoft = Color(0xFF3B1618)
+private val TextPrimary = Color(0xFFF5F5F5)
+private val TextMuted = Color(0xFF9C9CA3)
+private val Accent = Color(0xFFFFC6C8)
+private val Border = Color(0xFF343438)
+private val Danger = Color(0xFFFF7777)
+
+class MogLogServices(context: Context) {
+    private val appContext = context.applicationContext
+    val database: AppDatabase = Room.databaseBuilder(
+        appContext,
+        AppDatabase::class.java,
+        "moglog.db"
+    ).fallbackToDestructiveMigration(true).build()
+
+    val userRepository = UserProfileRepository(database.userProfileDao())
+    val trainingProfileRepository = TrainingProfileRepository(database.trainingProfileDao())
+    val workoutPlanRepository = WorkoutPlanRepository(database.workoutPlanDao())
+    val workoutLogRepository = WorkoutLogRepository(database.workoutLogDao())
+    val workoutTemplateRepository = WorkoutTemplateRepository()
+    val workoutPlanGenerator = WorkoutPlanGenerator(workoutTemplateRepository)
+    val onboardingService = OnboardingService(
+        userRepository,
+        trainingProfileRepository,
+        workoutPlanRepository,
+        workoutPlanGenerator
+    )
+    val exerciseRepository = ExerciseRepository(JsonService(appContext))
+    val exerciseFilterService = ExerciseFilterService()
+    val aiService = AiService()
+}
+
+private enum class Destination(
+    val label: String,
+    val icon: ImageVector
+) {
+    Dashboard("Dashboard", Icons.Filled.Home),
+    Workouts("Train", Icons.Filled.FitnessCenter),
+    Library("Intel", Icons.Filled.Search),
+    Ai("Coach", Icons.Filled.Chat),
+    Profile("Profile", Icons.Filled.Person)
+}
+
+private data class ActiveState(
+    val user: UserProfile? = null,
+    val profile: TrainingProfile? = null,
+    val plan: WorkoutPlan? = null,
+    val logs: List<WorkoutLog> = emptyList(),
+    val error: String? = null
+)
+
+@Composable
+fun MogLogApp() {
+    val context = LocalContext.current
+    val services = remember(context) { MogLogServices(context) }
+    var destination by remember { mutableStateOf(Destination.Dashboard) }
+    var refreshKey by remember { mutableIntStateOf(0) }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Background,
+        bottomBar = {
+            BottomNavigationBar(
+                selected = destination,
+                onSelected = { destination = it }
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            when (destination) {
+                Destination.Dashboard -> DashboardScreen(
+                    services = services,
+                    refreshKey = refreshKey,
+                    onOpen = { destination = it }
+                )
+                Destination.Workouts -> WorkoutsScreen(
+                    services = services,
+                    refreshKey = refreshKey,
+                    onChanged = { refreshKey++ },
+                    onOpenOnboarding = { destination = Destination.Dashboard }
+                )
+                Destination.Library -> LibraryScreen(services)
+                Destination.Ai -> AiScreen(services)
+                Destination.Profile -> ProfileScreen(
+                    services = services,
+                    refreshKey = refreshKey
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomNavigationBar(
+    selected: Destination,
+    onSelected: (Destination) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Surface)
+            .border(BorderStroke(1.dp, Border))
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Destination.entries.forEach { destination ->
+            val active = destination == selected
+            TextButton(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (active) Primary else Color.Transparent),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = if (active) Color.White else TextMuted
+                ),
+                onClick = { onSelected(destination) }
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = destination.icon,
+                        contentDescription = destination.label,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = destination.label.uppercase(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppScreen(
+    modifier: Modifier = Modifier,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScopeAlias.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Background)
+            .imePadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ColumnScopeAlias.content()
+        }
+
+        footer?.let {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Background)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                it()
+            }
+        }
+    }
+}
+
+private object ColumnScopeAlias
+
+@Composable
+private fun Hero(kicker: String, title: String, subtitle: String? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .background(Primary)
+        )
+        Column(
+            modifier = Modifier.padding(start = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = kicker.uppercase(),
+                color = Accent,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+            )
+            Text(
+                text = title.uppercase(),
+                color = TextPrimary,
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black)
+            )
+            subtitle?.let {
+                Text(
+                    text = it,
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeatureCard(
+    title: String,
+    description: String,
+    badge: String,
+    footer: String? = null
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(Surface)
+            .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
+            .border(BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(2.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                modifier = Modifier.weight(1f),
+                text = title.uppercase(),
+                color = TextPrimary,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
+            )
+            Badge(text = badge)
+        }
+        Text(
+            text = description,
+            color = TextMuted,
+            style = MaterialTheme.typography.bodyMedium
+        )
+        footer?.let {
+            Text(
+                text = it.uppercase(),
+                color = TextMuted,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold)
+            )
+        }
+    }
+}
+
+@Composable
+private fun Badge(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(2.dp))
+            .background(PrimarySoft)
+            .border(BorderStroke(1.dp, Primary), RoundedCornerShape(2.dp))
+            .padding(horizontal = 9.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = text.replace('_', ' ').uppercase(),
+            color = Accent,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+        )
+    }
+}
+
+@Composable
+private fun PrimaryButton(
+    text: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    TextButton(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(if (enabled) Primary else PrimarySoft),
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = Color.White,
+            disabledContentColor = TextMuted
+        ),
+        onClick = onClick
+    ) {
+        Text(text.uppercase(), fontWeight = FontWeight.Black)
+    }
+}
+
+private suspend fun loadActiveState(services: MogLogServices): ActiveState {
+    return try {
+        val user = services.userRepository.getAll().firstOrNull()
+        val profile = user?.activeTrainingProfileId?.let {
+            services.trainingProfileRepository.getById(it)
+        }
+        val plan = profile?.let {
+            services.workoutPlanRepository.getByTrainingProfileId(it.id)
+        }
+        val logs = plan?.let {
+            services.workoutLogRepository.listForPlan(it.id)
+        } ?: emptyList()
+        ActiveState(user = user, profile = profile, plan = plan, logs = logs)
+    } catch (error: Exception) {
+        ActiveState(error = error.message ?: "Could not load app state.")
+    }
+}
+
+@Composable
+private fun DashboardScreen(
+    services: MogLogServices,
+    refreshKey: Int,
+    onOpen: (Destination) -> Unit
+) {
+    var state by remember { mutableStateOf(ActiveState()) }
+
+    LaunchedEffect(refreshKey) {
+        state = withContext(Dispatchers.IO) { loadActiveState(services) }
+    }
+
+    val plan = state.plan
+    val totalSessions = plan?.workouts?.size?.coerceAtLeast(1) ?: 1
+    val completedThisCycle = if (plan == null) 0 else state.logs.size % totalSessions
+    val progressPercent = if (plan == null) 0 else (completedThisCycle * 100) / totalSessions
+    val cycleNumber = if (plan == null) 0 else state.logs.size / totalSessions + 1
+    val nextWorkout = plan?.workouts?.getOrNull(completedThisCycle)
+
+    AppScreen {
+        Hero(
+            kicker = "Active Objective",
+            title = "OP:\n${state.profile?.primaryGoal?.name?.replace('_', ' ') ?: "MOG LOG"}"
+        )
+
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(164.dp)
+                    .clip(RoundedCornerShape(90.dp))
+                    .background(Primary.copy(alpha = 0.18f))
+            )
+            Column(
+                modifier = Modifier
+                    .size(150.dp)
+                    .clip(RoundedCornerShape(90.dp))
+                    .border(BorderStroke(10.dp, Primary), RoundedCornerShape(90.dp))
+                    .background(Color(0x70101010)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text("$progressPercent%", color = TextPrimary, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black))
+                Text("COMPLETE", color = TextMuted, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black))
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard(
+                modifier = Modifier.weight(1f),
+                label = "Phase",
+                value = plan?.split?.name?.replace('_', ' ') ?: "SETUP"
+            )
+            StatCard(
+                modifier = Modifier.weight(1f),
+                label = "Cycle",
+                value = "WEEK\n${cycleNumber.toString().padStart(2, '0')}"
+            )
+        }
+
+        FeatureCard(
+            title = "Next Assignment",
+            description = state.error ?: if (nextWorkout != null) {
+                "${nextWorkout.name}: ${nextWorkout.exercises.size} exercises queued."
+            } else {
+                "Run onboarding to generate your first adaptive plan."
+            },
+            badge = if (state.error != null) "Error" else if (nextWorkout != null) "Live" else "Setup"
+        )
+
+        PrimaryButton(
+            text = if (nextWorkout == null) "Generate Plan" else "Open Training Split",
+            onClick = { onOpen(if (nextWorkout == null) Destination.Profile else Destination.Workouts) }
+        )
+
+        listOf(
+            Triple("Biometric Intake", "Recalibrate goals, frequency, duration, and focus bias.", "Setup"),
+            Triple("Training Split", "Run the generated plan and log completed sessions.", "Train"),
+            Triple("Exercise Intel", "Search movement data, muscles, equipment, and difficulty.", "Intel"),
+            Triple("Neural Coach", "Ask the fitness-only assistant for concise training guidance.", "Coach"),
+            Triple("Progress Profile", "Review saved calibration and active plan state.", "PR")
+        ).forEach { (title, description, badge) ->
+            FeatureCard(title = title, description = description, badge = badge)
+        }
+    }
+}
+
+@Composable
+private fun StatCard(modifier: Modifier = Modifier, label: String, value: String) {
+    Column(
+        modifier = modifier
+            .height(86.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(SurfaceSoft.copy(alpha = 0.58f), Surface.copy(alpha = 0.3f))
+                )
+            )
+            .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
+            .padding(14.dp)
+    ) {
+        Text(label.uppercase(), color = TextMuted, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black))
+        Text(value.uppercase(), color = TextPrimary, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black))
+    }
+}
+
+@Composable
+private fun WorkoutsScreen(
+    services: MogLogServices,
+    refreshKey: Int,
+    onChanged: () -> Unit,
+    onOpenOnboarding: () -> Unit
+) {
+    var state by remember { mutableStateOf(ActiveState()) }
+    var isLoading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(refreshKey) {
+        state = withContext(Dispatchers.IO) { loadActiveState(services) }
+    }
+
+    val fallbackTemplate = services.workoutTemplateRepository.getAllTemplates().firstOrNull()
+    val displayWorkouts = state.plan?.workouts ?: fallbackTemplate?.workouts ?: emptyList()
+    val nextIndex = if (displayWorkouts.isEmpty()) 0 else state.logs.size % displayWorkouts.size
+    val nextWorkout = displayWorkouts.getOrNull(nextIndex)
+    val completedThisCycle = if (displayWorkouts.isEmpty()) 0 else state.logs.size % displayWorkouts.size
+
+    AppScreen {
+        Hero(
+            kicker = "Training Plan",
+            title = state.plan?.name ?: fallbackTemplate?.name ?: "MOG LOG",
+            subtitle = state.plan?.let { "${it.workoutDaysPerWeek} days / ${it.split.name}" }
+                ?: "${services.workoutTemplateRepository.getAllTemplates().size} ported protocols online"
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(2.dp))
+                .background(Brush.linearGradient(listOf(Primary, PrimaryDark, PrimarySoft)))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("NEXT SESSION", color = Color.White, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black))
+            Text(nextWorkout?.name?.uppercase() ?: "COMPLETE ONBOARDING", color = Color.White, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black))
+            Text(
+                if (displayWorkouts.isNotEmpty()) "$completedThisCycle/${displayWorkouts.size} complete this cycle" else "Generate a plan to begin",
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+
+        AnimatedVisibility(state.plan != null && nextWorkout != null) {
+            PrimaryButton(text = if (isLoading) "Logging..." else "Log Session Complete", enabled = !isLoading) {
+                val plan = state.plan
+                if (plan != null && nextWorkout != null) {
+                    scope.launch {
+                        isLoading = true
+                        withContext(Dispatchers.IO) {
+                            services.workoutLogRepository.create(
+                                WorkoutLog(
+                                    workoutPlanId = plan.id,
+                                    workoutName = nextWorkout.name
+                                )
+                            )
+                        }
+                        isLoading = false
+                        onChanged()
+                    }
+                }
+            }
+        }
+
+        FeatureCard(
+            title = if (state.plan != null) "Generated Protocol" else "Template Core",
+            description = state.error ?: state.plan?.description
+                ?: "Kotlin split calculation and template matching are wired into the native domain layer.",
+            badge = if (state.error != null) "Error" else if (state.plan != null) "Active" else "Online"
+        )
+
+        displayWorkouts.take(6).forEachIndexed { index, workout ->
+            FeatureCard(
+                title = workout.name,
+                description = workout.exerciseSummary(services.exerciseRepository),
+                badge = if (index == nextIndex) "Next" else "D${index + 1}"
+            )
+        }
+    }
+}
+
+private fun Workout.exerciseSummary(exerciseRepository: ExerciseRepository): String {
+    val names = exercises.take(4).map { workoutExercise ->
+        exerciseRepository.getExerciseById(workoutExercise.exerciseId)?.name ?: workoutExercise.exerciseId
+    }
+    return if (names.isEmpty()) "${exercises.size} exercises assigned." else names.joinToString(", ")
+}
+
+@Composable
+private fun LibraryScreen(services: MogLogServices) {
+    var query by remember { mutableStateOf("") }
+    var difficulty by remember { mutableStateOf<Difficulty?>(null) }
+    var equipment by remember { mutableStateOf<Equipment?>(null) }
+    val allExercises = remember { services.exerciseRepository.getAllExercises() }
+    val filteredExercises = remember(query, difficulty, equipment) {
+        val normalizedQuery = query.trim()
+        val searchedExercises = if (normalizedQuery.isBlank()) {
+            allExercises
+        } else {
+            allExercises.filter { exercise ->
+                exercise.name.contains(normalizedQuery, ignoreCase = true) ||
+                    exercise.description.contains(normalizedQuery, ignoreCase = true)
+            }
+        }
+
+        services.exerciseFilterService.filterExercises(
+            exercises = searchedExercises,
+            difficulty = difficulty,
+            requiredEquipment = equipment?.let { setOf(it) } ?: emptySet()
+        )
+    }
+
+    AppScreen {
+        Hero(
+            kicker = "Exercise Intel",
+            title = "Movement Library",
+            subtitle = "${filteredExercises.size} of ${allExercises.size} movements online"
+        )
+
+        DarkTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = "Search exercise, cue, or description..."
+        )
+
+        ChipGroup(
+            label = "Difficulty",
+            options = listOf(null) + Difficulty.entries,
+            selected = difficulty,
+            title = { it?.name?.replace('_', ' ') ?: "ALL" },
+            onSelect = { difficulty = it }
+        )
+
+        ChipGroup(
+            label = "Equipment",
+            options = listOf(null, Equipment.BARBELL, Equipment.DUMBBELL, Equipment.MACHINE, Equipment.CABLE, Equipment.BODYWEIGHT),
+            selected = equipment,
+            title = { it?.name?.replace('_', ' ') ?: "ALL" },
+            onSelect = { equipment = it }
+        )
+
+        filteredExercises.take(18).forEach { exercise ->
+            FeatureCard(
+                title = exercise.name,
+                description = exercise.description,
+                badge = exercise.difficulty.name,
+                footer = exercise.equipment.take(3).joinToString(", ") { it.name.replace('_', ' ') }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileScreen(services: MogLogServices, refreshKey: Int) {
+    var state by remember { mutableStateOf(ActiveState()) }
+    var showOnboarding by remember { mutableStateOf(false) }
+
+    LaunchedEffect(refreshKey, showOnboarding) {
+        state = withContext(Dispatchers.IO) { loadActiveState(services) }
+    }
+
+    if (showOnboarding || state.user == null) {
+        OnboardingScreen(
+            services = services,
+            onFinished = { showOnboarding = false }
+        )
+        return
+    }
+
+    AppScreen {
+        Hero(kicker = "Progress Profile", title = state.user?.displayName ?: "Profile")
+        FeatureCard(
+            title = "Mission Profile",
+            description = state.error ?: state.profile?.let {
+                "${it.primaryGoal} / ${it.fitnessLevel} / ${it.trainingDays.size} days per week"
+            } ?: "No active profile yet. Run onboarding to generate your first plan.",
+            badge = if (state.error != null) "Error" else if (state.profile != null) "Active" else "Empty"
+        )
+        FeatureCard(
+            title = "Training Parameters",
+            description = state.profile?.let {
+                "${it.sessionDuration} minute sessions at ${it.trainingLocation}. Focus: ${it.trainingFocus}."
+            } ?: "Your calibration choices will appear here after onboarding.",
+            badge = state.profile?.trainingStyle?.name ?: "Setup"
+        )
+        FeatureCard(
+            title = "Active Plan",
+            description = state.plan?.let {
+                "${it.name}. ${it.workouts.size} workouts generated from the Kotlin template rules."
+            } ?: "No generated plan is active yet.",
+            badge = state.plan?.split?.name ?: "Plan"
+        )
+        PrimaryButton(text = "Recalibrate Profile") {
+            showOnboarding = true
+        }
+    }
+}
+
+@Composable
+private fun OnboardingScreen(
+    services: MogLogServices,
+    onFinished: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var primaryGoal by remember { mutableStateOf(PrimaryGoal.HYPERTROPHY) }
+    var fitnessLevel by remember { mutableStateOf(FitnessLevel.INTERMEDIATE) }
+    var trainingFocus by remember { mutableStateOf(TrainingFocus.BALANCED) }
+    var trainingFrequency by remember { mutableIntStateOf(4) }
+    var sessionDuration by remember { mutableIntStateOf(45) }
+    var loading by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AppScreen {
+        Hero(
+            kicker = "Initiate Next Phase",
+            title = "Mission Briefing",
+            subtitle = "Calibrate the profile that generates your first MogLog plan."
+        )
+
+        Text("IDENTIFICATION", color = Primary, fontWeight = FontWeight.Black)
+        DarkTextField(value = name, onValueChange = { name = it }, placeholder = "Agent name")
+
+        OptionSection(
+            label = "Select Mission",
+            options = listOf(
+                Option("OP: Hypertrophy", PrimaryGoal.HYPERTROPHY, "Build muscle with strength-focused volume."),
+                Option("Strength", PrimaryGoal.STRENGTH, "Prioritize heavier progression and peak force."),
+                Option("Endurance", PrimaryGoal.ENDURANCE, "Improve stamina and metabolic capacity."),
+                Option("Fat Loss", PrimaryGoal.WEIGHT_LOSS, "Bias conditioning and sustainable output.")
+            ),
+            selected = primaryGoal,
+            onSelect = { primaryGoal = it }
+        )
+
+        OptionSection(
+            label = "Training Level",
+            options = listOf(
+                Option("Beginner", FitnessLevel.BEGINNER, "New or rebuilding consistency."),
+                Option("Casual", FitnessLevel.INTERMEDIATE, "You know the rack and train steadily."),
+                Option("Advanced", FitnessLevel.ADVANCED, "Higher precision, volume, and intensity.")
+            ),
+            selected = fitnessLevel,
+            onSelect = { fitnessLevel = it }
+        )
+
+        ChipGroup(
+            label = "Weekly Commitment",
+            options = listOf(2, 3, 4, 5, 6),
+            selected = trainingFrequency,
+            title = { "${it}D" },
+            onSelect = { trainingFrequency = it }
+        )
+
+        ChipGroup(
+            label = "Session Duration",
+            options = listOf(20, 45, 60, 90),
+            selected = sessionDuration,
+            title = { "${it}M" },
+            onSelect = { sessionDuration = it }
+        )
+
+        OptionSection(
+            label = "Focus Bias",
+            options = listOf(
+                Option("Balanced", TrainingFocus.BALANCED, "Whole body development."),
+                Option("Upper", TrainingFocus.UPPER_BODY, "Chest, back, shoulders, arms."),
+                Option("Legs", TrainingFocus.LEGS, "Lower-body priority."),
+                Option("Arms", TrainingFocus.ARMS, "Arm-focused specialization.")
+            ),
+            selected = trainingFocus,
+            onSelect = { trainingFocus = it }
+        )
+
+        errorText?.let {
+            Text(text = it, color = Danger)
+        }
+
+        PrimaryButton(text = if (loading) "Generating..." else "Generate Plan", enabled = !loading) {
+            scope.launch {
+                loading = true
+                errorText = null
+                try {
+                    withContext(Dispatchers.IO) {
+                        val user = services.onboardingService.createUserProfile(
+                            displayName = name.ifBlank { "New Agent" },
+                            age = 0,
+                            heightCm = 0,
+                            gender = Gender.OTHER
+                        )
+                        services.onboardingService.completeOnboarding(
+                            userId = user.userId,
+                            profileName = "Performance Profile",
+                            primaryGoal = primaryGoal,
+                            fitnessLevel = fitnessLevel,
+                            trainingDays = defaultTrainingDays(trainingFrequency),
+                            sessionDuration = sessionDuration,
+                            trainingStyle = primaryGoal.toTrainingStyle(),
+                            trainingLocation = TrainingLocation.GYM,
+                            trainingFocus = trainingFocus,
+                            availableEquipment = listOf(
+                                Equipment.BARBELL,
+                                Equipment.DUMBBELL,
+                                Equipment.BENCH,
+                                Equipment.MACHINE,
+                                Equipment.CABLE,
+                                Equipment.RACK,
+                                Equipment.BODYWEIGHT,
+                                Equipment.PULLUP_BAR
+                            )
+                        )
+                    }
+                    onFinished()
+                } catch (error: Exception) {
+                    errorText = error.message ?: "Onboarding failed."
+                } finally {
+                    loading = false
+                }
+            }
+        }
+    }
+}
+
+private fun defaultTrainingDays(frequency: Int): Set<DayOfWeek> =
+    listOf(
+        DayOfWeek.MONDAY,
+        DayOfWeek.TUESDAY,
+        DayOfWeek.WEDNESDAY,
+        DayOfWeek.THURSDAY,
+        DayOfWeek.FRIDAY,
+        DayOfWeek.SATURDAY,
+        DayOfWeek.SUNDAY
+    ).take(frequency).toSet()
+
+private fun PrimaryGoal.toTrainingStyle(): TrainingStyle = when (this) {
+    PrimaryGoal.STRENGTH -> TrainingStyle.STRENGTH_POWER
+    PrimaryGoal.ENDURANCE -> TrainingStyle.ATHLETIC_FUNCTIONAL
+    PrimaryGoal.WEIGHT_LOSS, PrimaryGoal.HEALTH -> TrainingStyle.HIIT_INTENSITY
+    PrimaryGoal.HYPERTROPHY -> TrainingStyle.HYPERTROPHY
+}
+
+private data class Option<T>(val label: String, val value: T, val description: String)
+
+@Composable
+private fun <T> OptionSection(
+    label: String,
+    options: List<Option<T>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(label.uppercase(), color = Primary, fontWeight = FontWeight.Black)
+        options.forEach { option ->
+            val isSelected = option.value == selected
+            TextButton(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (isSelected) PrimarySoft else Surface)
+                    .border(BorderStroke(1.dp, if (isSelected) Primary else Border), RoundedCornerShape(2.dp))
+                    .padding(4.dp),
+                onClick = { onSelect(option.value) },
+                colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(option.label.uppercase(), fontWeight = FontWeight.Black)
+                    Text(option.description, color = TextMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> ChipGroup(
+    label: String,
+    options: List<T>,
+    selected: T,
+    title: (T) -> String,
+    onSelect: (T) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label.uppercase(), color = Primary, fontWeight = FontWeight.Black)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { option ->
+                val active = option == selected
+                TextButton(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (active) PrimarySoft else Surface)
+                        .border(BorderStroke(1.dp, if (active) Primary else Border), RoundedCornerShape(2.dp)),
+                    onClick = { onSelect(option) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary)
+                ) {
+                    Text(title(option).uppercase(), fontWeight = FontWeight.Black)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DarkTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    minLines: Int = 1
+) {
+    OutlinedTextField(
+        modifier = modifier.fillMaxWidth(),
+        value = value,
+        onValueChange = onValueChange,
+        minLines = minLines,
+        placeholder = { Text(placeholder, color = TextMuted) },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary),
+        shape = RoundedCornerShape(2.dp)
+    )
+}
+
+private data class ChatMessage(
+    val role: String,
+    val content: String
+)
+
+@Composable
+private fun AiScreen(services: MogLogServices) {
+    var input by remember { mutableStateOf("") }
+    val messages = remember {
+        mutableStateListOf(
+            ChatMessage(
+                role = "assistant",
+                content = "Neural coach online. Ask a fitness question or enter a training command."
+            )
+        )
+    }
+    var isWaiting by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AppScreen(
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DarkTextField(
+                    modifier = Modifier.weight(1f),
+                    value = input,
+                    onValueChange = { input = it },
+                    placeholder = if (isWaiting) "Coach is processing..." else "Enter command or ask coach...",
+                    minLines = 1
+                )
+                TextButton(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Brush.linearGradient(listOf(Primary, PrimaryDark))),
+                    enabled = !isWaiting,
+                    onClick = {
+                        val message = input.trim()
+                        if (message.isBlank()) {
+                            errorText = "Bitte gib eine Nachricht ein."
+                            return@TextButton
+                        }
+                        input = ""
+                        errorText = null
+                        messages.add(ChatMessage("user", message))
+                        scope.launch {
+                            isWaiting = true
+                            try {
+                                val answer = withContext(Dispatchers.IO) {
+                                    services.aiService.sendMessage(message)
+                                }
+                                messages.add(ChatMessage("assistant", answer))
+                            } catch (error: Exception) {
+                                val text = error.message ?: "Unbekannter Fehler"
+                                errorText = text
+                                messages.add(ChatMessage("assistant", "Fehler: $text"))
+                            } finally {
+                                isWaiting = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                ) {
+                    if (isWaiting) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Filled.Send, contentDescription = "Send")
+                    }
+                }
+            }
+        }
+    ) {
+        Hero(kicker = "Neural Coach", title = "Neural Coach", subtitle = "V2.04")
+        FeatureCard(
+            title = "Connection Secure",
+            description = "Encrypted fitness-only coaching channel online.",
+            badge = "Live"
+        )
+        messages.forEach { message ->
+            MessageBubble(message)
+        }
+        if (isWaiting) {
+            MessageBubble(ChatMessage("assistant", "Processing..."))
+        }
+        errorText?.let {
+            Text(text = it, color = Danger)
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(message: ChatMessage) {
+    val isUser = message.role == "user"
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (isUser) PrimarySoft else Surface)
+                .border(BorderStroke(1.dp, if (isUser) Primary else Border), RoundedCornerShape(2.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(if (isUser) "USER" else "COACH", color = if (isUser) Accent else Primary, fontWeight = FontWeight.Black)
+            Text(message.content, color = TextPrimary)
+        }
+    }
+}
