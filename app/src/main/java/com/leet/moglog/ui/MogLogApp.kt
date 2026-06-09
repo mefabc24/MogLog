@@ -1131,12 +1131,14 @@ private fun DarkTextField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
-    minLines: Int = 1
+    minLines: Int = 1,
+    enabled: Boolean = true
 ) {
     OutlinedTextField(
         modifier = modifier.fillMaxWidth(),
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         minLines = minLines,
         placeholder = { Text(placeholder, color = TextMuted) },
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary),
@@ -1206,7 +1208,8 @@ private fun AiScreen(services: MogLogServices) {
                     value = input,
                     onValueChange = { input = it },
                     placeholder = if (isBusy) "Coach is processing..." else "Enter command or ask coach...",
-                    minLines = 1
+                    minLines = 1,
+                    enabled = !isBusy
                 )
                 TextButton(
                     modifier = Modifier
