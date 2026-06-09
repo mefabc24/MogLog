@@ -97,9 +97,11 @@ import com.leet.moglog.workout.WorkoutPlanGenerator
 import com.leet.moglog.workout.WorkoutPlanRepository
 import com.leet.moglog.workout.WorkoutTemplateRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
+import kotlin.math.ceil
 
 private val Background = Color(0xFF090909)
 private val Surface = Color(0xFF1D1D1F)
@@ -1024,8 +1026,31 @@ private fun AiScreen(services: MogLogServices) {
         )
     }
     var isWaiting by remember { mutableStateOf(false) }
+    var isTyping by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val isBusy = isWaiting || isTyping
+
+    fun animateAssistantResponse(answer: String) {
+        scope.launch {
+            isTyping = true
+            messages.add(ChatMessage("assistant", ""))
+            val messageIndex = messages.lastIndex
+            val step = maxOf(1, ceil(answer.length / 90.0).toInt())
+            var cursor = 0
+
+            while (cursor < answer.length) {
+                cursor = (cursor + step).coerceAtMost(answer.length)
+                messages[messageIndex] = ChatMessage(
+                    role = "assistant",
+                    content = answer.take(cursor)
+                )
+                delay(18)
+            }
+
+            isTyping = false
+        }
+    }
 
     AppScreen(
         footer = {
@@ -1038,7 +1063,7 @@ private fun AiScreen(services: MogLogServices) {
                     modifier = Modifier.weight(1f),
                     value = input,
                     onValueChange = { input = it },
-                    placeholder = if (isWaiting) "Coach is processing..." else "Enter command or ask coach...",
+                    placeholder = if (isBusy) "Coach is processing..." else "Enter command or ask coach...",
                     minLines = 1
                 )
                 TextButton(
@@ -1046,7 +1071,7 @@ private fun AiScreen(services: MogLogServices) {
                         .size(56.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(Brush.linearGradient(listOf(Primary, PrimaryDark))),
-                    enabled = !isWaiting,
+                    enabled = !isBusy,
                     onClick = {
                         val message = input.trim()
                         if (message.isBlank()) {
@@ -1062,7 +1087,7 @@ private fun AiScreen(services: MogLogServices) {
                                 val answer = withContext(Dispatchers.IO) {
                                     services.aiService.sendMessage(message)
                                 }
-                                messages.add(ChatMessage("assistant", answer))
+                                animateAssistantResponse(answer)
                             } catch (error: Exception) {
                                 val text = error.message ?: "Unbekannter Fehler"
                                 errorText = text
@@ -1074,7 +1099,7 @@ private fun AiScreen(services: MogLogServices) {
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                 ) {
-                    if (isWaiting) {
+                    if (isBusy) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                     } else {
                         Icon(Icons.Filled.Send, contentDescription = "Send")
@@ -1089,11 +1114,14 @@ private fun AiScreen(services: MogLogServices) {
             description = "Encrypted fitness-only coaching channel online.",
             badge = "Live"
         )
-        messages.forEach { message ->
-            MessageBubble(message)
+        messages.forEachIndexed { index, message ->
+            MessageBubble(
+                message = message,
+                showCursor = isTyping && index == messages.lastIndex && message.role == "assistant"
+            )
         }
         if (isWaiting) {
-            MessageBubble(ChatMessage("assistant", "Processing..."))
+            WaitingBubble()
         }
         errorText?.let {
             Text(text = it, color = Danger)
@@ -1102,7 +1130,73 @@ private fun AiScreen(services: MogLogServices) {
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage) {
+private fun WaitingBubble() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Surface)
+                .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("COACH", color = Primary, fontWeight = FontWeight.Black)
+            WaitingDots()
+        }
+    }
+}
+
+@Composable
+private fun WaitingDots() {
+    Row(
+        modifier = Modifier
+            .height(22.dp)
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(3) { index ->
+            val transition = rememberInfiniteTransition(label = "waiting-dot-$index")
+            val alpha by transition.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 280, delayMillis = index * 150),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "waiting-dot-alpha-$index"
+            )
+            val scale by transition.animateFloat(
+                initialValue = 0.8f,
+                targetValue = 1.12f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 280, delayMillis = index * 150),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "waiting-dot-scale-$index"
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .graphicsLayer {
+                        this.alpha = alpha
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Primary)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(message: ChatMessage, showCursor: Boolean = false) {
     val isUser = message.role == "user"
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1118,7 +1212,10 @@ private fun MessageBubble(message: ChatMessage) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(if (isUser) "USER" else "COACH", color = if (isUser) Accent else Primary, fontWeight = FontWeight.Black)
-            Text(message.content, color = TextPrimary)
+            Text(
+                text = if (showCursor) "${message.content} |" else message.content,
+                color = TextPrimary
+            )
         }
     }
 }
