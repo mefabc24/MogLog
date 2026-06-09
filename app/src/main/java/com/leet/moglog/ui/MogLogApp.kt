@@ -19,9 +19,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -69,8 +71,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.room.Room
 import com.leet.moglog.common.enums.Equipment
 import com.leet.moglog.exercise.Exercise
@@ -144,13 +146,14 @@ class MogLogServices(context: Context) {
 
 private enum class Destination(
     val label: String,
+    val navLabel: String,
     val icon: ImageVector
 ) {
-    Dashboard("Dashboard", Icons.Filled.Home),
-    Workouts("Train", Icons.Filled.FitnessCenter),
-    Library("Intel", Icons.Filled.Search),
-    Ai("Coach", Icons.Filled.Chat),
-    Profile("Profile", Icons.Filled.Person)
+    Dashboard("Dashboard", "Dash", Icons.Filled.Home),
+    Workouts("Train", "Train", Icons.Filled.FitnessCenter),
+    Library("Intel", "Intel", Icons.Filled.Search),
+    Ai("Coach", "Coach", Icons.Filled.Chat),
+    Profile("Profile", "Profile", Icons.Filled.Person)
 }
 
 private data class ActiveState(
@@ -268,10 +271,12 @@ private fun BottomNavigationBar(
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
-                        text = destination.label.uppercase(),
+                        text = destination.navLabel.uppercase(),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black
+                        )
                     )
                 }
             }
@@ -282,9 +287,11 @@ private fun BottomNavigationBar(
 @Composable
 private fun AppScreen(
     modifier: Modifier = Modifier,
+    scrollState: ScrollState? = null,
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScopeAlias.() -> Unit
 ) {
+    val resolvedScrollState = scrollState ?: rememberScrollState()
     var entered by remember { mutableStateOf(false) }
     val introAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
@@ -314,7 +321,7 @@ private fun AppScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(resolvedScrollState)
                 .padding(horizontal = 20.dp)
                 .padding(top = 12.dp, bottom = 24.dp)
                 .graphicsLayer {
@@ -1066,6 +1073,7 @@ private fun <T> OptionSection(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun <T> ChipGroup(
     label: String,
     options: List<T>,
@@ -1075,7 +1083,10 @@ private fun <T> ChipGroup(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label.uppercase(), color = Primary, fontWeight = FontWeight.Black)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             options.forEach { option ->
                 val active = option == selected
                 TextButton(
@@ -1120,6 +1131,7 @@ private data class ChatMessage(
 @Composable
 private fun AiScreen(services: MogLogServices) {
     var input by remember { mutableStateOf("") }
+    val scrollState = rememberScrollState()
     val messages = remember {
         mutableStateListOf(
             ChatMessage(
@@ -1133,6 +1145,11 @@ private fun AiScreen(services: MogLogServices) {
     var errorText by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val isBusy = isWaiting || isTyping
+
+    LaunchedEffect(messages.size, messages.lastOrNull()?.content, isWaiting, isTyping) {
+        delay(40)
+        scrollState.animateScrollTo(scrollState.maxValue)
+    }
 
     fun animateAssistantResponse(answer: String) {
         scope.launch {
@@ -1156,6 +1173,7 @@ private fun AiScreen(services: MogLogServices) {
     }
 
     AppScreen(
+        scrollState = scrollState,
         footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
