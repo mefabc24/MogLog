@@ -16,6 +16,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -172,6 +173,12 @@ fun MogLogApp() {
     val services = remember(context) { MogLogServices(context) }
     var destination by remember { mutableStateOf(Destination.Dashboard) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var profileOnboardingRequest by remember { mutableIntStateOf(0) }
+
+    fun openOnboarding() {
+        profileOnboardingRequest++
+        destination = Destination.Profile
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -200,7 +207,8 @@ fun MogLogApp() {
                     Destination.Dashboard -> DashboardScreen(
                         services = services,
                         refreshKey = refreshKey,
-                        onOpen = { destination = it }
+                        onOpen = { destination = it },
+                        onOpenOnboarding = ::openOnboarding
                     )
                     Destination.Workouts -> WorkoutsScreen(
                         services = services,
@@ -212,7 +220,8 @@ fun MogLogApp() {
                     Destination.Ai -> AiScreen(services)
                     Destination.Profile -> ProfileScreen(
                         services = services,
-                        refreshKey = refreshKey
+                        refreshKey = refreshKey,
+                        onboardingRequest = profileOnboardingRequest
                     )
                 }
             }
@@ -449,11 +458,19 @@ private fun FeatureCard(
     title: String,
     description: String,
     badge: String,
-    footer: String? = null
+    footer: String? = null,
+    onClick: (() -> Unit)? = null
 ) {
+    val cardModifier = if (onClick == null) {
+        Modifier
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .then(cardModifier)
             .clip(RoundedCornerShape(2.dp))
             .background(
                 Brush.linearGradient(
@@ -567,7 +584,8 @@ private suspend fun loadActiveState(services: MogLogServices): ActiveState {
 private fun DashboardScreen(
     services: MogLogServices,
     refreshKey: Int,
-    onOpen: (Destination) -> Unit
+    onOpen: (Destination) -> Unit,
+    onOpenOnboarding: () -> Unit
 ) {
     var state by remember { mutableStateOf(ActiveState()) }
 
@@ -659,25 +677,42 @@ private fun DashboardScreen(
             } else {
                 "Run onboarding to generate your first adaptive plan."
             },
-            badge = if (state.error != null) "Error" else if (nextWorkout != null) "Live" else "Setup"
+            badge = if (state.error != null) "Error" else if (nextWorkout != null) "Live" else "Setup",
+            onClick = {
+                if (nextWorkout == null) onOpenOnboarding() else onOpen(Destination.Workouts)
+            }
         )
 
         PrimaryButton(
             text = if (nextWorkout == null) "Generate Plan" else "Open Training Split",
-            onClick = { onOpen(if (nextWorkout == null) Destination.Profile else Destination.Workouts) }
+            onClick = { if (nextWorkout == null) onOpenOnboarding() else onOpen(Destination.Workouts) }
         )
 
         listOf(
-            Triple("Biometric Intake", "Recalibrate goals, frequency, duration, and focus bias.", "Setup"),
-            Triple("Training Split", "Run the generated plan and log completed sessions.", "Train"),
-            Triple("Exercise Intel", "Search movement data, muscles, equipment, and difficulty.", "Intel"),
-            Triple("Neural Coach", "Ask the fitness-only assistant for concise training guidance.", "Coach"),
-            Triple("Progress Profile", "Review saved calibration and active plan state.", "PR")
-        ).forEach { (title, description, badge) ->
-            FeatureCard(title = title, description = description, badge = badge)
+            DashboardFeature("Biometric Intake", "Recalibrate goals, frequency, duration, and focus bias.", "Setup", null),
+            DashboardFeature("Training Split", "Run the generated plan and log completed sessions.", "Train", Destination.Workouts),
+            DashboardFeature("Exercise Intel", "Search movement data, muscles, equipment, and difficulty.", "Intel", Destination.Library),
+            DashboardFeature("Neural Coach", "Ask the fitness-only assistant for concise training guidance.", "Coach", Destination.Ai),
+            DashboardFeature("Progress Profile", "Review saved calibration and active plan state.", "PR", Destination.Profile)
+        ).forEach { feature ->
+            FeatureCard(
+                title = feature.title,
+                description = feature.description,
+                badge = feature.badge,
+                onClick = {
+                    feature.destination?.let(onOpen) ?: onOpenOnboarding()
+                }
+            )
         }
     }
 }
+
+private data class DashboardFeature(
+    val title: String,
+    val description: String,
+    val badge: String,
+    val destination: Destination?
+)
 
 @Composable
 private fun StatCard(modifier: Modifier = Modifier, label: String, value: String) {
@@ -873,12 +908,22 @@ private fun LibraryScreen(services: MogLogServices) {
 }
 
 @Composable
-private fun ProfileScreen(services: MogLogServices, refreshKey: Int) {
+private fun ProfileScreen(
+    services: MogLogServices,
+    refreshKey: Int,
+    onboardingRequest: Int
+) {
     var state by remember { mutableStateOf(ActiveState()) }
     var showOnboarding by remember { mutableStateOf(false) }
 
     LaunchedEffect(refreshKey, showOnboarding) {
         state = withContext(Dispatchers.IO) { loadActiveState(services) }
+    }
+
+    LaunchedEffect(onboardingRequest) {
+        if (onboardingRequest > 0) {
+            showOnboarding = true
+        }
     }
 
     if (showOnboarding || state.user == null) {
