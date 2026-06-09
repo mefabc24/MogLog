@@ -13,6 +13,10 @@ class UserProfileRepository(private val dao: UserProfileDao) {
         return dao.getById(id)
     }
 
+    suspend fun getAll(): List<UserProfile> {
+        return dao.getAll()
+    }
+
     suspend fun getWithRelations(id: UUID): UserProfileWithRelations? {
         return dao.getWithRelations(id)
     }

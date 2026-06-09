@@ -10,6 +10,7 @@ import com.leet.moglog.profile.enums.TrainingStyle
 import com.leet.moglog.workout.enums.WorkoutSplit
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.DayOfWeek
 import java.util.UUID
 
 class WorkoutPlanGeneratorTest {
@@ -101,7 +102,7 @@ class WorkoutPlanGeneratorTest {
             profileName = "Test Profile",
             primaryGoal = primaryGoal,
             fitnessLevel = fitnessLevel,
-            trainingFrequency = trainingFrequency,
+            trainingDays = trainingDays(trainingFrequency),
             sessionDuration = sessionDuration,
             trainingStyle = trainingStyle,
             trainingLocation = TrainingLocation.GYM,
@@ -109,4 +110,7 @@ class WorkoutPlanGeneratorTest {
             availableEquipment = listOf(Equipment.BARBELL, Equipment.DUMBBELL)
         )
     }
+
+    private fun trainingDays(frequency: Int): Set<DayOfWeek> =
+        DayOfWeek.entries.take(frequency).toSet()
 }

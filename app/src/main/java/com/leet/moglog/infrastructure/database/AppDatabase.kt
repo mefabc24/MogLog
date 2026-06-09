@@ -14,15 +14,18 @@ import com.leet.moglog.user.UserProfile
 import com.leet.moglog.user.UserProfileDao
 import com.leet.moglog.workout.WorkoutPlan
 import com.leet.moglog.workout.WorkoutPlanDao
+import com.leet.moglog.workout.WorkoutLog
+import com.leet.moglog.workout.WorkoutLogDao
 
 @Database(
     entities = [
         TrainingProfile::class,
         UserProfile::class,
         UserPreferences::class,
-        WorkoutPlan::class
+        WorkoutPlan::class,
+        WorkoutLog::class
     ],
-    version = 1
+    version = 2
 )
 
 @TypeConverters(
@@ -37,4 +40,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun userProfileDao(): UserProfileDao
     abstract fun userPreferencesDao(): UserPreferencesDao
     abstract fun workoutPlanDao(): WorkoutPlanDao
+    abstract fun workoutLogDao(): WorkoutLogDao
 }

@@ -17,6 +17,9 @@ interface UserProfileDao {
     @Query("SELECT * FROM user_profiles WHERE userId = :id")
     suspend fun getById(id: UUID): UserProfile?
 
+    @Query("SELECT * FROM user_profiles ORDER BY createdAt DESC")
+    suspend fun getAll(): List<UserProfile>
+
     @Transaction
     @Query("SELECT * FROM user_profiles WHERE userId = :id")
     suspend fun getWithRelations(id: UUID): UserProfileWithRelations?
