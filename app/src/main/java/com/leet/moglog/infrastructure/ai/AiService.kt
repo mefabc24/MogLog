@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 // Configurations
 private const val API_URL: String = "https://chat-ai.academiccloud.de/v1/chat/completions"
-private const val MODEL: String = "gemma-3-27b-it"
+private const val MODEL: String = "glm-4.7"
 private const val SYSTEM_PROMPT: String = "You are a helpful fitness chatbot."
 
 private val RESPONSE_SPECIFICATION: String = """
@@ -32,19 +32,29 @@ private const val MAX_TOKENS: Int = 300
 
 class AiService {
     private val client = OkHttpClient()
-    private val apiKey = BuildConfig.AI_API_KEY
+    private val apiKey = BuildConfig.AI_API_KEY.trim().removeSurrounding("\"")
 
     // API call
     fun sendMessage(message: String): String {
+        if (apiKey.isBlank()) {
+            throw IllegalStateException(
+                "AI_API_KEY fehlt. Bitte local.properties setzen und die App neu bauen."
+            )
+        }
+
         val request = buildRequest(message)
 
         return try {
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return "Fehler: ${response.code}"
+                if (!response.isSuccessful) {
+                    val body = response.body.string().trim()
+                    val detail = if (body.isNotBlank()) ": ${body.take(180)}" else ""
+                    throw IllegalStateException("AI API Fehler ${response.code}$detail")
+                }
                 parseResponse(response)
             }
         } catch (e: Exception) {
-            "Fallback: ${e.message}"
+            throw e
         }
     }
 
@@ -74,11 +84,13 @@ class AiService {
     }
 
     private fun parseResponse(response: Response): String {
-        val body = response.body?.string() ?: return "Leere Antwort"
+        val body = response.body.string()
         return JSONObject(body)
             .getJSONArray("choices")
             .getJSONObject(0)
             .getJSONObject("message")
             .getString("content")
+            .trim()
+            .ifBlank { throw IllegalStateException("AI API hat eine leere Antwort geliefert.") }
     }
 }
