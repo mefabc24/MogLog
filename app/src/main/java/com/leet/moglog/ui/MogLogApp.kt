@@ -36,6 +36,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -811,36 +813,55 @@ private fun LibraryScreen(services: MogLogServices) {
         )
     }
 
-    AppScreen {
-        Hero(
-            kicker = "Exercise Intel",
-            title = "Movement Library",
-            subtitle = "${filteredExercises.size} of ${allExercises.size} movements online"
-        )
-
-        DarkTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = "Search exercise, cue, or description..."
-        )
-
-        ChipGroup(
-            label = "Difficulty",
-            options = listOf(null) + Difficulty.entries,
-            selected = difficulty,
-            title = { it?.name?.replace('_', ' ') ?: "ALL" },
-            onSelect = { difficulty = it }
-        )
-
-        ChipGroup(
-            label = "Equipment",
-            options = listOf(null, Equipment.BARBELL, Equipment.DUMBBELL, Equipment.MACHINE, Equipment.CABLE, Equipment.BODYWEIGHT),
-            selected = equipment,
-            title = { it?.name?.replace('_', ' ') ?: "ALL" },
-            onSelect = { equipment = it }
-        )
-
-        filteredExercises.take(18).forEach { exercise ->
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    listOf(Background, Color(0xFF171111), Background)
+                )
+            )
+            .padding(horizontal = 20.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { AppHeader() }
+        item {
+            Hero(
+                kicker = "Exercise Intel",
+                title = "Movement Library",
+                subtitle = "${filteredExercises.size} of ${allExercises.size} movements online"
+            )
+        }
+        item {
+            DarkTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "Search exercise, cue, or description..."
+            )
+        }
+        item {
+            ChipGroup(
+                label = "Difficulty",
+                options = listOf(null) + Difficulty.entries,
+                selected = difficulty,
+                title = { it?.name?.replace('_', ' ') ?: "ALL" },
+                onSelect = { difficulty = it }
+            )
+        }
+        item {
+            ChipGroup(
+                label = "Equipment",
+                options = listOf(null, Equipment.BARBELL, Equipment.DUMBBELL, Equipment.MACHINE, Equipment.CABLE, Equipment.BODYWEIGHT),
+                selected = equipment,
+                title = { it?.name?.replace('_', ' ') ?: "ALL" },
+                onSelect = { equipment = it }
+            )
+        }
+        items(
+            items = filteredExercises.take(18),
+            key = { it.id }
+        ) { exercise ->
             FeatureCard(
                 title = exercise.name,
                 description = exercise.description,
