@@ -3,7 +3,11 @@ import java.util.Properties
 val localProperties = Properties()
 localProperties.load(rootProject.file("local.properties").inputStream())
 
-val apiKey = localProperties.getProperty("AI_API_KEY") ?: ""
+val apiKey = (localProperties.getProperty("AI_API_KEY") ?: "")
+    .trim()
+    .removeSurrounding("\"")
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
 
 plugins {
     alias(libs.plugins.android.application)
@@ -58,6 +62,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
