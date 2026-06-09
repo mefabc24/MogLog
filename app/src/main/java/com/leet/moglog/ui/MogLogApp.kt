@@ -86,6 +86,7 @@ import com.leet.moglog.exercise.Exercise
 import com.leet.moglog.exercise.ExerciseFilterService
 import com.leet.moglog.exercise.ExerciseRepository
 import com.leet.moglog.exercise.enums.Difficulty
+import com.leet.moglog.infrastructure.ai.AiChatTurn
 import com.leet.moglog.infrastructure.ai.AiService
 import com.leet.moglog.infrastructure.database.AppDatabase
 import com.leet.moglog.infrastructure.json.JsonService
@@ -1380,6 +1381,15 @@ private fun AiScreen(services: MogLogServices) {
                         input = ""
                         errorText = null
                         val session = activeSession ?: return@TextButton
+                        val requestHistory = messages
+                            .filterNot { it.id == greetingMessage().id }
+                            .plus(ChatMessage(role = ROLE_USER, content = message))
+                            .map { chatMessage ->
+                                AiChatTurn(
+                                    role = chatMessage.role,
+                                    content = chatMessage.content
+                                )
+                            }
                         messages = messages.filterNot { it.id == greetingMessage().id } +
                             ChatMessage(role = ROLE_USER, content = message)
                         scope.launch {
@@ -1390,7 +1400,7 @@ private fun AiScreen(services: MogLogServices) {
                                 }
                                 loadChatState(session.id)
                                 val answer = withContext(Dispatchers.IO) {
-                                    services.aiService.sendMessage(message)
+                                    services.aiService.sendMessages(requestHistory)
                                 }
                                 animateAssistantResponse(answer)
                             } catch (error: Exception) {

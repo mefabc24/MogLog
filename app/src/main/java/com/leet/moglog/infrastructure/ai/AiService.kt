@@ -30,19 +30,25 @@ private const val TEMPERATURE: Double = 0.4
 private const val TOP_P: Double = 0.8
 private const val MAX_TOKENS: Int = 300
 
+data class AiChatTurn(
+    val role: String,
+    val content: String
+)
+
 class AiService {
     private val client = OkHttpClient()
     private val apiKey = BuildConfig.AI_API_KEY.trim().removeSurrounding("\"")
 
     // API call
     fun sendMessage(message: String): String {
-        if (apiKey.isBlank()) {
-            throw IllegalStateException(
-                "AI_API_KEY fehlt. Bitte local.properties setzen und die App neu bauen."
-            )
-        }
+        return sendMessages(listOf(AiChatTurn(role = "user", content = message)))
+    }
 
-        val request = buildRequest(message)
+    fun sendMessages(messages: List<AiChatTurn>): String {
+        require(messages.isNotEmpty()) { "Mindestens eine Chatnachricht ist erforderlich." }
+        ensureApiKey()
+
+        val request = buildRequest(messages)
 
         return try {
             client.newCall(request).execute().use { response ->
@@ -59,8 +65,16 @@ class AiService {
     }
 
     // Utility functions
-    private fun buildRequest(message: String): Request {
-        val body = buildRequestBody(message)
+    private fun ensureApiKey() {
+        if (apiKey.isBlank()) {
+            throw IllegalStateException(
+                "AI_API_KEY fehlt. Bitte local.properties setzen und die App neu bauen."
+            )
+        }
+    }
+
+    private fun buildRequest(messages: List<AiChatTurn>): Request {
+        val body = buildRequestBody(messages)
         return Request.Builder()
             .url(API_URL)
             .addHeader("Authorization", "Bearer $apiKey")
@@ -69,7 +83,7 @@ class AiService {
             .build()
     }
 
-    private fun buildRequestBody(message: String): RequestBody {
+    private fun buildRequestBody(messages: List<AiChatTurn>): RequestBody {
         val json = JSONObject().apply {
             put("model", MODEL)
             put("temperature", TEMPERATURE)
@@ -77,7 +91,12 @@ class AiService {
             put("max_tokens", MAX_TOKENS)
             put("messages", JSONArray().apply {
                 put(JSONObject().apply { put("role", "system"); put("content", SYSTEM_INSTRUCTIONS) })
-                put(JSONObject().apply { put("role", "user");   put("content", message) })
+                messages.forEach { message ->
+                    put(JSONObject().apply {
+                        put("role", message.role)
+                        put("content", message.content)
+                    })
+                }
             })
         }
         return json.toString().toRequestBody("application/json".toMediaType())
