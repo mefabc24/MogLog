@@ -4,7 +4,6 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import java.time.LocalDate
 import java.util.UUID
 
 @Entity(
@@ -23,5 +22,5 @@ data class WorkoutLog(
     @PrimaryKey val id: UUID = UUID.randomUUID(),
     val workoutPlanId: UUID,
     val workoutName: String,
-    val completedAt: LocalDate = LocalDate.now()
+    val completedAtEpochMillis: Long = System.currentTimeMillis()
 )

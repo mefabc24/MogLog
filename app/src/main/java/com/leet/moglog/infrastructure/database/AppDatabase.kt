@@ -30,7 +30,7 @@ import com.leet.moglog.workout.WorkoutLogDao
         AiChatSession::class,
         AiChatMessage::class
     ],
-    version = 3
+    version = 4
 )
 
 @TypeConverters(

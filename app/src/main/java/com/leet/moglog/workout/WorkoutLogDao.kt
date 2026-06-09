@@ -11,6 +11,6 @@ interface WorkoutLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(workoutLog: WorkoutLog)
 
-    @Query("SELECT * FROM workout_logs WHERE workoutPlanId = :workoutPlanId ORDER BY completedAt DESC")
+    @Query("SELECT * FROM workout_logs WHERE workoutPlanId = :workoutPlanId ORDER BY completedAtEpochMillis DESC")
     suspend fun listForPlan(workoutPlanId: UUID): List<WorkoutLog>
 }
