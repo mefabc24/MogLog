@@ -221,7 +221,7 @@ fun MogLogApp() {
                         services = services,
                         refreshKey = refreshKey,
                         onChanged = { refreshKey++ },
-                        onOpenOnboarding = { destination = Destination.Dashboard }
+                        onOpenOnboarding = ::openOnboarding
                     )
                     Destination.Library -> LibraryScreen(services)
                     Destination.Ai -> AiScreen(services)
@@ -805,6 +805,10 @@ private fun WorkoutsScreen(
                     }
                 }
             }
+        }
+
+        AnimatedVisibility(state.plan == null) {
+            PrimaryButton(text = "Generate Plan", onClick = onOpenOnboarding)
         }
 
         FeatureCard(
