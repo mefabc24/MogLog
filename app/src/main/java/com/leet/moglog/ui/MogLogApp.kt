@@ -493,17 +493,11 @@ private fun FeatureCard(
     footer: String? = null,
     onClick: (() -> Unit)? = null
 ) {
-    val cardModifier = if (onClick == null) {
-        Modifier
-    } else {
-        Modifier.clickable(onClick = onClick)
-    }
-
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .then(cardModifier)
             .clip(RoundedCornerShape(2.dp))
+            .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
             .background(
                 Brush.linearGradient(
                     colorStops = arrayOf(
