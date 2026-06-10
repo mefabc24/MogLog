@@ -107,6 +107,7 @@ import com.leet.moglog.exercise.Exercise
 import com.leet.moglog.exercise.ExerciseFilterService
 import com.leet.moglog.exercise.ExerciseRepository
 import com.leet.moglog.exercise.enums.Difficulty
+import com.leet.moglog.exercise.enums.MuscleRegion
 import com.leet.moglog.infrastructure.ai.AiChatTurn
 import com.leet.moglog.infrastructure.ai.AiService
 import com.leet.moglog.infrastructure.database.AppDatabase
@@ -2519,6 +2520,7 @@ private fun LibraryScreen(
     var query by remember { mutableStateOf("") }
     var difficulty by remember { mutableStateOf<Difficulty?>(null) }
     var equipment by remember { mutableStateOf<Equipment?>(null) }
+    var muscleRegion by remember { mutableStateOf<MuscleRegion?>(null) }
     var selectedExercise by remember { mutableStateOf<Exercise?>(null) }
     var entered by remember { mutableStateOf(false) }
     val introAlpha by animateFloatAsState(
@@ -2532,22 +2534,36 @@ private fun LibraryScreen(
         label = "library-intro-offset"
     )
     val allExercises = remember { services.exerciseRepository.getAllExercises() }
-    val filteredExercises = remember(query, difficulty, equipment) {
+    val filteredExercises = remember(query, difficulty, equipment, muscleRegion) {
         val normalizedQuery = query.trim()
         val searchedExercises = if (normalizedQuery.isBlank()) {
             allExercises
         } else {
             allExercises.filter { exercise ->
                 exercise.name.contains(normalizedQuery, ignoreCase = true) ||
-                    exercise.description.contains(normalizedQuery, ignoreCase = true)
+                    exercise.description.contains(normalizedQuery, ignoreCase = true) ||
+                    exercise.muscleTarget.any { target ->
+                        target.muscle.name.toDisplayLabel().contains(normalizedQuery, ignoreCase = true) ||
+                            target.muscle.group.name.toDisplayLabel().contains(normalizedQuery, ignoreCase = true) ||
+                            target.muscle.group.region.name.toDisplayLabel().contains(normalizedQuery, ignoreCase = true)
+                    }
             }
         }
 
         services.exerciseFilterService.filterExercises(
             exercises = searchedExercises,
             difficulty = difficulty,
-            requiredEquipment = equipment?.let { setOf(it) } ?: emptySet()
+            requiredEquipment = equipment?.let { setOf(it) } ?: emptySet(),
+            muscleRegion = muscleRegion
         )
+    }
+    val hasActiveFilters = query.isNotBlank() || difficulty != null || equipment != null || muscleRegion != null
+
+    fun clearFilters() {
+        query = ""
+        difficulty = null
+        equipment = null
+        muscleRegion = null
     }
 
     LaunchedEffect(Unit) {
@@ -2557,6 +2573,7 @@ private fun LibraryScreen(
     LaunchedEffect(resetRequest) {
         if (resetRequest > 0) {
             selectedExercise = null
+            clearFilters()
         }
     }
 
@@ -2610,6 +2627,15 @@ private fun LibraryScreen(
         }
         item {
             ChipGroup(
+                label = "Muscle Region",
+                options = listOf(null) + MuscleRegion.entries,
+                selected = muscleRegion,
+                title = { it?.name?.replace('_', ' ') ?: "ALL" },
+                onSelect = { muscleRegion = it }
+            )
+        }
+        item {
+            ChipGroup(
                 label = "Equipment",
                 options = listOf(null, Equipment.BARBELL, Equipment.DUMBBELL, Equipment.MACHINE, Equipment.CABLE, Equipment.BODYWEIGHT),
                 selected = equipment,
@@ -2617,17 +2643,43 @@ private fun LibraryScreen(
                 onSelect = { equipment = it }
             )
         }
-        items(
-            items = filteredExercises,
-            key = { it.id }
-        ) { exercise ->
-            FeatureCard(
-                title = exercise.name,
-                description = exercise.description,
-                badge = if (exercise.videoUrl.isNullOrBlank()) exercise.difficulty.name else "Video",
-                footer = exercise.equipment.take(3).joinToString(", ") { it.name.toDisplayLabel() },
-                onClick = { selectedExercise = exercise }
-            )
+        if (hasActiveFilters) {
+            item {
+                TextButton(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Surface),
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
+                    onClick = ::clearFilters
+                ) {
+                    Text("CLEAR FILTERS", fontWeight = FontWeight.Black)
+                }
+            }
+        }
+        if (filteredExercises.isEmpty()) {
+            item {
+                FeatureCard(
+                    title = "No Matches",
+                    description = "Try clearing filters or searching another muscle, movement, or equipment type.",
+                    badge = "Adjust",
+                    onClick = ::clearFilters
+                )
+            }
+        } else {
+            items(
+                items = filteredExercises,
+                key = { it.id }
+            ) { exercise ->
+                FeatureCard(
+                    title = exercise.name,
+                    description = exercise.description,
+                    badge = if (exercise.videoUrl.isNullOrBlank()) exercise.difficulty.name else "Video",
+                    footer = exercise.exerciseFooterLabel(),
+                    onClick = { selectedExercise = exercise }
+                )
+            }
         }
     }
 }
@@ -3152,6 +3204,21 @@ private fun Exercise.tutorialSteps(): List<String> {
     )
 }
 
+private fun Exercise.exerciseFooterLabel(): String {
+    val regionLabel = muscleTarget
+        .map { it.muscle.group.region }
+        .distinct()
+        .take(2)
+        .joinToString(" / ") { it.name.toDisplayLabel() }
+    val equipmentLabel = equipment
+        .take(3)
+        .joinToString(", ") { it.name.toDisplayLabel() }
+
+    return listOf(regionLabel, equipmentLabel)
+        .filter { it.isNotBlank() }
+        .joinToString(" - ")
+}
+
 private fun String.toDisplayLabel(): String =
     lowercase()
         .split('_')
@@ -3189,16 +3256,24 @@ private fun ProfileScreen(
         FeatureCard(
             title = "Mission Profile",
             description = state.error ?: state.profile?.let {
-                "${it.primaryGoal} / ${it.fitnessLevel} / ${it.trainingDays.size} days per week"
+                "${it.primaryGoal.name.toDisplayLabel()} / ${it.fitnessLevel.name.toDisplayLabel()} / ${it.trainingDays.size} days per week"
             } ?: "No active profile yet. Run onboarding to generate your first plan.",
             badge = if (state.error != null) "Error" else if (state.profile != null) "Active" else "Empty"
         )
         FeatureCard(
             title = "Training Parameters",
             description = state.profile?.let {
-                "${it.sessionDuration} minute sessions at ${it.trainingLocation}. Focus: ${it.trainingFocus}."
+                "${it.sessionDuration} minute sessions at ${it.trainingLocation.name.toDisplayLabel()}. Focus: ${it.trainingFocus.name.toDisplayLabel()}."
             } ?: "Your calibration choices will appear here after onboarding.",
             badge = state.profile?.trainingStyle?.name ?: "Setup"
+        )
+        FeatureCard(
+            title = "Equipment Ready",
+            description = state.profile?.availableEquipment
+                ?.takeIf { it.isNotEmpty() }
+                ?.joinToString(", ") { it.name.toDisplayLabel() }
+                ?: "Equipment choices will appear here after calibration.",
+            badge = state.profile?.availableEquipment?.size?.let { "$it items" } ?: "Gear"
         )
         FeatureCard(
             title = "Active Plan",
@@ -3224,9 +3299,12 @@ private fun OnboardingScreen(
     var trainingFocus by remember { mutableStateOf(TrainingFocus.BALANCED) }
     var trainingFrequency by remember { mutableIntStateOf(4) }
     var sessionDuration by remember { mutableIntStateOf(45) }
+    var trainingLocation by remember { mutableStateOf(TrainingLocation.GYM) }
+    var availableEquipment by remember { mutableStateOf(defaultEquipmentForLocation(TrainingLocation.GYM)) }
     var loading by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val canGeneratePlan = !loading && availableEquipment.isNotEmpty()
 
     AppScreen {
         Hero(
@@ -3277,6 +3355,28 @@ private fun OnboardingScreen(
             onSelect = { sessionDuration = it }
         )
 
+        ChipGroup(
+            label = "Training Base",
+            options = TrainingLocation.entries,
+            selected = trainingLocation,
+            title = { it.name.toDisplayLabel() },
+            onSelect = { selectedLocation ->
+                trainingLocation = selectedLocation
+                availableEquipment = defaultEquipmentForLocation(selectedLocation)
+            }
+        )
+
+        EquipmentToggleGroup(
+            selectedEquipment = availableEquipment,
+            onToggle = { equipment ->
+                availableEquipment = if (equipment in availableEquipment) {
+                    availableEquipment - equipment
+                } else {
+                    availableEquipment + equipment
+                }
+            }
+        )
+
         OptionSection(
             label = "Focus Bias",
             options = listOf(
@@ -3293,50 +3393,57 @@ private fun OnboardingScreen(
             Text(text = it, color = Danger)
         }
 
-        PrimaryButton(text = if (loading) "Generating..." else "Generate Plan", enabled = !loading) {
-            scope.launch {
-                loading = true
-                errorText = null
-                try {
-                    withContext(Dispatchers.IO) {
-                        val user = services.onboardingService.createUserProfile(
-                            displayName = name.ifBlank { "New Agent" },
-                            age = 0,
-                            heightCm = 0,
-                            gender = Gender.OTHER
-                        )
-                        services.onboardingService.completeOnboarding(
-                            userId = user.userId,
-                            profileName = "Performance Profile",
-                            primaryGoal = primaryGoal,
-                            fitnessLevel = fitnessLevel,
-                            trainingDays = defaultTrainingDays(trainingFrequency),
-                            sessionDuration = sessionDuration,
-                            trainingStyle = primaryGoal.toTrainingStyle(),
-                            trainingLocation = TrainingLocation.GYM,
-                            trainingFocus = trainingFocus,
-                            availableEquipment = listOf(
-                                Equipment.BARBELL,
-                                Equipment.DUMBBELL,
-                                Equipment.BENCH,
-                                Equipment.MACHINE,
-                                Equipment.CABLE,
-                                Equipment.RACK,
-                                Equipment.BODYWEIGHT,
-                                Equipment.PULLUP_BAR
+        PrimaryButton(text = if (loading) "Generating..." else "Generate Plan", enabled = canGeneratePlan) {
+            if (availableEquipment.isEmpty()) {
+                errorText = "Select at least one equipment option."
+            } else {
+                scope.launch {
+                    loading = true
+                    errorText = null
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val user = services.onboardingService.createUserProfile(
+                                displayName = name.ifBlank { "New Agent" },
+                                age = 0,
+                                heightCm = 0,
+                                gender = Gender.OTHER
                             )
-                        )
+                            services.onboardingService.completeOnboarding(
+                                userId = user.userId,
+                                profileName = "Performance Profile",
+                                primaryGoal = primaryGoal,
+                                fitnessLevel = fitnessLevel,
+                                trainingDays = defaultTrainingDays(trainingFrequency),
+                                sessionDuration = sessionDuration,
+                                trainingStyle = primaryGoal.toTrainingStyle(),
+                                trainingLocation = trainingLocation,
+                                trainingFocus = trainingFocus,
+                                availableEquipment = availableEquipment.sortedBy { it.name }
+                            )
+                        }
+                        onFinished()
+                    } catch (error: Exception) {
+                        errorText = error.message ?: "Onboarding failed."
+                    } finally {
+                        loading = false
                     }
-                    onFinished()
-                } catch (error: Exception) {
-                    errorText = error.message ?: "Onboarding failed."
-                } finally {
-                    loading = false
                 }
             }
         }
     }
 }
+
+private fun defaultEquipmentForLocation(location: TrainingLocation): Set<Equipment> =
+    when (location) {
+        TrainingLocation.HOME -> setOf(
+            Equipment.BODYWEIGHT,
+            Equipment.DUMBBELL,
+            Equipment.BENCH,
+            Equipment.PULLUP_BAR
+        )
+        TrainingLocation.OUTDOORS -> setOf(Equipment.BODYWEIGHT, Equipment.PULLUP_BAR)
+        TrainingLocation.MIXED, TrainingLocation.ANY, TrainingLocation.GYM -> Equipment.entries.toSet()
+    }
 
 private fun defaultTrainingDays(frequency: Int): Set<DayOfWeek> =
     listOf(
@@ -3425,6 +3532,58 @@ private fun <T> ChipGroup(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun EquipmentToggleGroup(
+    selectedEquipment: Set<Equipment>,
+    onToggle: (Equipment) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                modifier = Modifier.weight(1f),
+                text = "AVAILABLE EQUIPMENT",
+                color = Primary,
+                fontWeight = FontWeight.Black
+            )
+            Badge(text = "${selectedEquipment.size}/${Equipment.entries.size}")
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Equipment.entries.forEach { equipment ->
+                val active = equipment in selectedEquipment
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (active) PrimarySoft else Surface)
+                        .border(BorderStroke(1.dp, if (active) Primary else Border), RoundedCornerShape(2.dp))
+                        .clickable { onToggle(equipment) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = equipment.name.toDisplayLabel().uppercase(),
+                        color = if (active) Accent else TextMuted,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                    )
+                }
+            }
+        }
+        if (selectedEquipment.isEmpty()) {
+            Text(
+                text = "Select at least one option so the generated plan can match real exercises.",
+                color = Danger,
+                style = MaterialTheme.typography.labelMedium
+            )
         }
     }
 }
