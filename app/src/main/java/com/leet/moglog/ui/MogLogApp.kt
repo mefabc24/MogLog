@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -1247,7 +1248,7 @@ private data class ChatStateSnapshot(
 @Composable
 private fun AiScreen(services: MogLogServices) {
     var input by remember { mutableStateOf("") }
-    val scrollState = rememberScrollState()
+    val messageListState = rememberLazyListState()
     var sessions by remember { mutableStateOf<List<AiChatSession>>(emptyList()) }
     var activeSession by remember { mutableStateOf<AiChatSession?>(null) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
@@ -1300,7 +1301,12 @@ private fun AiScreen(services: MogLogServices) {
 
     LaunchedEffect(messages.size, messages.lastOrNull()?.content, isWaiting, isTyping) {
         delay(40)
-        scrollState.animateScrollTo(scrollState.maxValue)
+        val visibleItemCount = messages.size +
+            if (isWaiting) 1 else 0 +
+                if (errorText != null) 1 else 0
+        if (visibleItemCount > 0) {
+            messageListState.animateScrollToItem(visibleItemCount - 1)
+        }
     }
 
     fun animateAssistantResponse(answer: String) {
@@ -1412,7 +1418,7 @@ private fun AiScreen(services: MogLogServices) {
         }
     }
 
-    Column(
+    Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -1420,53 +1426,90 @@ private fun AiScreen(services: MogLogServices) {
                     listOf(Background, Color(0xFF171111), Background)
                 )
             )
-            .imePadding()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 12.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            AppHeader()
-            AiTitlePanel()
-            AiStatusBar()
-            ChatSessionBar(
+            .imePadding(),
+        containerColor = Color.Transparent,
+        topBar = {
+            CoachTopBar(
                 sessions = sessions,
                 activeSession = activeSession,
                 onNewChat = ::createNewChat,
                 onOpenChat = ::openChat,
                 onDeleteActive = ::deleteCurrentChat
             )
+        },
+        bottomBar = {
+            ChatComposer(
+                input = input,
+                isBusy = isBusy,
+                onInputChange = { input = it },
+                onSubmit = ::submitMessage
+            )
         }
-
-        Column(
+    ) { innerPadding ->
+        LazyColumn(
             modifier = Modifier
-                .weight(1f)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 20.dp),
+            state = messageListState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            messages.forEachIndexed { index, message ->
+            items(
+                count = messages.size,
+                key = { index -> messages[index].id }
+            ) { index ->
+                val message = messages[index]
                 MessageBubble(
                     message = message,
                     showCursor = isTyping && index == messages.lastIndex && message.role == ROLE_ASSISTANT
                 )
             }
             if (isWaiting) {
-                WaitingBubble()
+                item(key = "waiting") {
+                    WaitingBubble()
+                }
             }
             errorText?.let {
-                Text(text = it, color = Danger)
+                item(key = "error") {
+                    Text(text = it, color = Danger)
+                }
             }
         }
+    }
+}
 
-        ChatComposer(
-            input = input,
-            isBusy = isBusy,
-            onInputChange = { input = it },
-            onSubmit = ::submitMessage
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun CoachTopBar(
+    sessions: List<AiChatSession>,
+    activeSession: AiChatSession?,
+    onNewChat: () -> Unit,
+    onOpenChat: (AiChatSession) -> Unit,
+    onDeleteActive: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.linearGradient(
+                    listOf(Background, Color(0xFF171111))
+                )
+            )
+            .border(BorderStroke(1.dp, Border))
+            .padding(horizontal = 20.dp)
+            .padding(top = 12.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        AppHeader()
+        AiTitlePanel()
+        AiStatusBar()
+        ChatSessionBar(
+            sessions = sessions,
+            activeSession = activeSession,
+            onNewChat = onNewChat,
+            onOpenChat = onOpenChat,
+            onDeleteActive = onDeleteActive
         )
     }
 }
