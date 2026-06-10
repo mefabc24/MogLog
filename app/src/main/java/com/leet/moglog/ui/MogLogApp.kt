@@ -1074,8 +1074,9 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
     val normalizedVideoUrl = remember(videoUrl) { videoUrl?.trim()?.takeIf { it.isNotEmpty() } }
     val youtubeVideoId = remember(normalizedVideoUrl) { normalizedVideoUrl?.toYouTubeVideoId() }
     val youtubeWatchUrl = remember(youtubeVideoId) { youtubeVideoId?.let { "https://www.youtube.com/watch?v=$it" } }
+    val isGif = remember(normalizedVideoUrl) { normalizedVideoUrl?.isGifUrl() == true }
     var playbackError by remember(normalizedVideoUrl) { mutableStateOf<String?>(null) }
-    val playerHeight = if (youtubeVideoId != null) 360.dp else 236.dp
+    val playerHeight = if (youtubeVideoId != null || isGif) 360.dp else 236.dp
 
     Box(
         modifier = Modifier
@@ -1097,6 +1098,56 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
                     color = TextMuted,
                     style = MaterialTheme.typography.bodyMedium
                 )
+            }
+        } else if (isGif) {
+            val imageHtml = remember(normalizedVideoUrl) {
+                buildGifEmbedHtml(normalizedVideoUrl)
+            }
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context ->
+                    WebView(context).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        webViewClient = WebViewClient()
+                        settings.loadsImagesAutomatically = true
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        loadDataWithBaseURL(
+                            normalizedVideoUrl,
+                            imageHtml,
+                            "text/html",
+                            "UTF-8",
+                            null
+                        )
+                    }
+                },
+                update = { webView ->
+                    val currentUrl = webView.tag as? String
+                    if (currentUrl != normalizedVideoUrl) {
+                        webView.tag = normalizedVideoUrl
+                        webView.loadDataWithBaseURL(
+                            normalizedVideoUrl,
+                            imageHtml,
+                            "text/html",
+                            "UTF-8",
+                            null
+                        )
+                    }
+                },
+                onRelease = { webView ->
+                    webView.apply {
+                        stopLoading()
+                        loadUrl("about:blank")
+                        clearHistory()
+                        destroy()
+                    }
+                }
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+            ) {
+                Badge(text = "GIF")
             }
         } else if (youtubeVideoId != null) {
             val videoHtml = remember(youtubeVideoId) {
@@ -1249,6 +1300,36 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
     }
 }
 
+private fun buildGifEmbedHtml(gifUrl: String): String {
+    return """
+    <!doctype html>
+    <html>
+        <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <style>
+                html, body {
+                    margin: 0;
+                    width: 100%;
+                    height: 100%;
+                    overflow: hidden;
+                    background: #000000;
+                }
+                img {
+                    display: block;
+                    width: 100%;
+                    height: 100%;
+                    object-fit: contain;
+                    background: #000000;
+                }
+            </style>
+        </head>
+        <body>
+            <img src="$gifUrl" alt="Exercise demonstration">
+        </body>
+    </html>
+    """.trimIndent()
+}
+
 private fun buildYouTubeEmbedHtml(videoId: String): String {
     return """
     <!doctype html>
@@ -1282,6 +1363,9 @@ private fun buildYouTubeEmbedHtml(videoId: String): String {
     </html>
     """.trimIndent()
 }
+
+private fun String.isGifUrl(): Boolean =
+    substringBefore("?").endsWith(".gif", ignoreCase = true)
 
 private fun String.toYouTubeVideoId(): String? {
     val trimmed = trim()
