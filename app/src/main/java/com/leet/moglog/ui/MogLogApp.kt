@@ -1,9 +1,9 @@
 package com.leet.moglog.ui
 
 import android.content.Context
-import android.net.Uri
-import android.widget.MediaController
-import android.widget.VideoView
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -1063,49 +1063,85 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
                 )
             }
         } else {
-            var playbackError by remember(videoUrl) { mutableStateOf<String?>(null) }
+            val videoHtml = remember(videoUrl) {
+                """
+                <!doctype html>
+                <html>
+                    <head>
+                        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                        <style>
+                            html, body {
+                                margin: 0;
+                                width: 100%;
+                                height: 100%;
+                                overflow: hidden;
+                                background: #000000;
+                            }
+                            video {
+                                width: 100%;
+                                height: 100%;
+                                object-fit: contain;
+                                background: #000000;
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <video controls autoplay muted loop playsinline preload="metadata">
+                            <source src="$videoUrl" type="video/mp4">
+                        </video>
+                    </body>
+                </html>
+                """.trimIndent()
+            }
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
-                    VideoView(context).apply {
+                    WebView(context).apply {
                         setBackgroundColor(android.graphics.Color.BLACK)
-                        val mediaController = MediaController(context)
-                        mediaController.setAnchorView(this)
-                        setMediaController(mediaController)
+                        webChromeClient = WebChromeClient()
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        settings.loadsImagesAutomatically = true
                         tag = videoUrl
-                        setVideoURI(Uri.parse(videoUrl))
-                        setOnPreparedListener { player ->
-                            player.isLooping = true
-                            start()
-                        }
-                        setOnErrorListener { _, _, _ ->
-                            playbackError = "Video konnte nicht geladen werden."
-                            true
-                        }
+                        loadDataWithBaseURL(
+                            videoUrl,
+                            videoHtml,
+                            "text/html",
+                            "UTF-8",
+                            null
+                        )
                     }
                 },
-                update = { videoView ->
-                    if (videoView.tag != videoUrl) {
-                        playbackError = null
-                        videoView.tag = videoUrl
-                        videoView.setVideoURI(Uri.parse(videoUrl))
-                        videoView.start()
+                update = { webView ->
+                    if (webView.tag != videoUrl) {
+                        webView.tag = videoUrl
+                        webView.loadDataWithBaseURL(
+                            videoUrl,
+                            videoHtml,
+                            "text/html",
+                            "UTF-8",
+                            null
+                        )
+                    }
+                },
+                onRelease = { webView ->
+                    webView.apply {
+                        stopLoading()
+                        loadUrl("about:blank")
+                        clearHistory()
+                        destroy()
                     }
                 }
             )
-            playbackError?.let { error ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xE6090909)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = error,
-                        color = Danger,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+            ) {
+                Badge(text = "MP4")
             }
         }
     }
