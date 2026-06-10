@@ -1,7 +1,6 @@
 package com.leet.moglog.ui
 
 import android.content.Context
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -10,9 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -205,35 +201,26 @@ fun MogLogApp() {
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            AnimatedContent(
-                targetState = destination,
-                transitionSpec = {
-                    fadeIn(animationSpec = tween(180)) togetherWith
-                        fadeOut(animationSpec = tween(140))
-                },
-                label = "destination-content"
-            ) { activeDestination ->
-                when (activeDestination) {
-                    Destination.Dashboard -> DashboardScreen(
-                        services = services,
-                        refreshKey = refreshKey,
-                        onOpen = { destination = it },
-                        onOpenOnboarding = ::openOnboarding
-                    )
-                    Destination.Workouts -> WorkoutsScreen(
-                        services = services,
-                        refreshKey = refreshKey,
-                        onChanged = { refreshKey++ },
-                        onOpenOnboarding = ::openOnboarding
-                    )
-                    Destination.Library -> LibraryScreen(services)
-                    Destination.Ai -> AiScreen(services)
-                    Destination.Profile -> ProfileScreen(
-                        services = services,
-                        refreshKey = refreshKey,
-                        onboardingRequest = profileOnboardingRequest
-                    )
-                }
+            when (destination) {
+                Destination.Dashboard -> DashboardScreen(
+                    services = services,
+                    refreshKey = refreshKey,
+                    onOpen = { destination = it },
+                    onOpenOnboarding = ::openOnboarding
+                )
+                Destination.Workouts -> WorkoutsScreen(
+                    services = services,
+                    refreshKey = refreshKey,
+                    onChanged = { refreshKey++ },
+                    onOpenOnboarding = ::openOnboarding
+                )
+                Destination.Library -> LibraryScreen(services)
+                Destination.Ai -> AiScreen(services)
+                Destination.Profile -> ProfileScreen(
+                    services = services,
+                    refreshKey = refreshKey,
+                    onboardingRequest = profileOnboardingRequest
+                )
             }
         }
     }
