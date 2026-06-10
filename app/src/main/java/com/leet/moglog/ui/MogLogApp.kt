@@ -3843,23 +3843,27 @@ private fun AiScreen(services: MogLogServices) {
             errorText = "Bitte gib eine Nachricht ein."
             return
         }
+        if (isBusy) return
         input = ""
         errorText = null
-        val session = activeSession ?: return
-        val requestHistory = messages
-            .filterNot { it.id == greetingMessage().id }
-            .plus(ChatMessage(role = ROLE_USER, content = message))
+        val userMessage = ChatMessage(role = ROLE_USER, content = message)
+        val visibleHistory = messages.filterNot { it.id == greetingMessage().id }
+        val requestHistory = visibleHistory
+            .plus(userMessage)
             .map { chatMessage ->
                 AiChatTurn(
                     role = chatMessage.role,
                     content = chatMessage.content
                 )
             }
-        messages = messages.filterNot { it.id == greetingMessage().id } +
-            ChatMessage(role = ROLE_USER, content = message)
+        messages = visibleHistory + userMessage
         scope.launch {
             isWaiting = true
             try {
+                val session = activeSession ?: withContext(Dispatchers.IO) {
+                    services.aiChatRepository.createSession()
+                }
+                activeSession = session
                 withContext(Dispatchers.IO) {
                     services.aiChatRepository.addMessage(session.id, ROLE_USER, message)
                 }
