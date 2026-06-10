@@ -630,6 +630,11 @@ private fun DashboardScreen(
     val progressPercent = if (plan == null) 0 else (completedThisCycle * 100) / totalSessions
     val cycleNumber = if (plan == null) 0 else state.logs.size / totalSessions + 1
     val nextWorkout = plan?.workouts?.getOrNull(completedThisCycle)
+    val lastLog = state.logs.maxByOrNull { it.completedAtEpochMillis }
+    val averageCompletion = state.logs
+        .filter { it.totalSets > 0 }
+        .takeIf { it.isNotEmpty() }
+        ?.let { logs -> logs.sumOf { it.completionPercent() } / logs.size }
     val pulse = rememberInfiniteTransition(label = "dashboard-pulse")
     val progressScale by pulse.animateFloat(
         initialValue = 1f,
@@ -701,6 +706,19 @@ private fun DashboardScreen(
             )
         }
 
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard(
+                modifier = Modifier.weight(1f),
+                label = "Logged",
+                value = state.logs.size.toString().padStart(2, '0')
+            )
+            StatCard(
+                modifier = Modifier.weight(1f),
+                label = "Avg Done",
+                value = averageCompletion?.let { "$it%" } ?: "N/A"
+            )
+        }
+
         FeatureCard(
             title = "Next Assignment",
             description = state.error ?: if (nextWorkout != null) {
@@ -712,6 +730,14 @@ private fun DashboardScreen(
             onClick = {
                 if (nextWorkout == null) onOpenOnboarding() else onOpen(Destination.Workouts)
             }
+        )
+
+        FeatureCard(
+            title = "Training Consistency",
+            description = lastLog?.let { log ->
+                "Last logged: ${log.workoutName} at ${log.completedAtLabel()} / ${log.summaryLabel()}."
+            } ?: "No completed sessions yet. Log a workout to unlock history, completion, and duration trends.",
+            badge = if (lastLog == null) "New" else lastLog.durationLabel()
         )
 
         PrimaryButton(
@@ -822,6 +848,7 @@ private fun WorkoutsScreen(
     val selectedIndex = displayWorkouts.indexOf(selectedWorkout).takeIf { it >= 0 } ?: nextIndex
     val isNextWorkout = selectedIndex == nextIndex
     val completedThisCycle = if (displayWorkouts.isEmpty()) 0 else state.logs.size % displayWorkouts.size
+    val cycleNumber = if (displayWorkouts.isEmpty()) 1 else state.logs.size / displayWorkouts.size + 1
     val setProgress = remember(selectedWorkout?.id, sessionRunKey, refreshKey) {
         mutableStateListOf<Int>().apply {
             repeat(selectedWorkout?.exercises?.size ?: 0) {
@@ -849,6 +876,42 @@ private fun WorkoutsScreen(
     }
     val completionPercent = if (totalSets == 0) 0 else (completedSets * 100) / totalSets
     val canLogSelectedSession = state.plan != null && selectedWorkout != null
+    val finishWorkout: () -> Unit = {
+        val plan = state.plan
+        val workoutToLog = selectedWorkout
+
+        if (plan != null && workoutToLog != null && !isLoading) {
+            scope.launch {
+                isLoading = true
+                try {
+                    withContext(Dispatchers.IO) {
+                        services.workoutLogRepository.create(
+                            WorkoutLog(
+                                workoutPlanId = plan.id,
+                                workoutName = workoutToLog.name,
+                                durationSeconds = workoutElapsedSeconds,
+                                completedSets = completedSets,
+                                totalSets = totalSets,
+                                completedExercises = completedExercises,
+                                totalExercises = workoutToLog.exercises.size,
+                                cycleIndex = cycleNumber
+                            )
+                        )
+                    }
+                    workoutStarted = false
+                    workoutPaused = false
+                    workoutElapsedSeconds = 0
+                    exerciseElapsedSeconds = 0
+                    trainingSection = TrainingSection.Log
+                    activeTrainingSection = ActiveTrainingSection.Exercise
+                    sessionRunKey++
+                    onChanged()
+                } finally {
+                    isLoading = false
+                }
+            }
+        }
+    }
 
     LaunchedEffect(restTimerRunning, restRemainingSeconds, workoutPaused) {
         if (!workoutPaused && restTimerRunning && restRemainingSeconds > 0) {
@@ -888,7 +951,22 @@ private fun WorkoutsScreen(
         return
     }
 
-    AppScreen {
+    AppScreen(
+        footer = if (workoutStarted && canLogSelectedSession) {
+            {
+                SessionFinishFooter(
+                    completionPercent = completionPercent,
+                    completedSets = completedSets,
+                    totalSets = totalSets,
+                    elapsedSeconds = workoutElapsedSeconds,
+                    isLoading = isLoading,
+                    onFinish = finishWorkout
+                )
+            }
+        } else {
+            null
+        }
+    ) {
         Hero(
             kicker = "Training Plan",
             title = state.plan?.name ?: fallbackTemplate?.name ?: "MOG LOG",
@@ -1151,41 +1229,6 @@ private fun WorkoutsScreen(
                                     }
                                 }
                             )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(canLogSelectedSession) {
-                    PrimaryButton(
-                        text = when {
-                            isLoading -> "Logging..."
-                            totalSets > 0 && completedSets >= totalSets -> "Finish Workout"
-                            else -> "Finish Workout Anyway"
-                        },
-                        enabled = !isLoading
-                    ) {
-                        val plan = state.plan
-                        if (plan != null) {
-                            scope.launch {
-                                isLoading = true
-                                withContext(Dispatchers.IO) {
-                                    services.workoutLogRepository.create(
-                                        WorkoutLog(
-                                            workoutPlanId = plan.id,
-                                            workoutName = workout.name
-                                        )
-                                    )
-                                }
-                                isLoading = false
-                                workoutStarted = false
-                                workoutPaused = false
-                                workoutElapsedSeconds = 0
-                                exerciseElapsedSeconds = 0
-                                trainingSection = TrainingSection.Log
-                                activeTrainingSection = ActiveTrainingSection.Exercise
-                                sessionRunKey++
-                                onChanged()
-                            }
                         }
                     }
                 }
@@ -1477,6 +1520,66 @@ private fun WorkoutRunControls(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SessionFinishFooter(
+    completionPercent: Int,
+    completedSets: Int,
+    totalSets: Int,
+    elapsedSeconds: Int,
+    isLoading: Boolean,
+    onFinish: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                modifier = Modifier.weight(1f),
+                text = "$completionPercent% COMPLETE / $completedSets OF $totalSets SETS",
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+            )
+            Badge(text = elapsedSeconds.toTimerLabel())
+        }
+        TextButton(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (isLoading) PrimarySoft else Primary),
+            enabled = !isLoading,
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = Color.White,
+                disabledContentColor = TextMuted
+            ),
+            onClick = onFinish
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = "Finish workout",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = if (isLoading) "LOGGING SESSION" else "FINISH AND LOG SESSION",
+                modifier = Modifier.padding(start = 8.dp),
+                fontWeight = FontWeight.Black
+            )
         }
     }
 }
@@ -1974,34 +2077,26 @@ private fun WorkoutHistoryPanel(logs: List<WorkoutLog>) {
                 style = MaterialTheme.typography.bodyMedium
             )
         } else {
+            val sortedLogs = logs.sortedByDescending { it.completedAtEpochMillis }
+            val averageCompletion = sortedLogs
+                .filter { it.totalSets > 0 }
+                .takeIf { it.isNotEmpty() }
+                ?.let { completedLogs -> completedLogs.sumOf { it.completionPercent() } / completedLogs.size }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                logs.takeLast(4).asReversed().forEach { log ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = Primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = log.workoutName.uppercase(),
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black)
-                            )
-                            Text(
-                                text = log.completedAtLabel(),
-                                color = TextMuted,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CompactMetric(
+                        modifier = Modifier.weight(1f),
+                        label = "Sessions",
+                        value = sortedLogs.size.toString()
+                    )
+                    CompactMetric(
+                        modifier = Modifier.weight(1f),
+                        label = "Avg Done",
+                        value = averageCompletion?.let { "$it%" } ?: "N/A"
+                    )
+                }
+                sortedLogs.take(6).forEach { log ->
+                    WorkoutLogRow(log = log)
                 }
                 Text(
                     text = "Recovery target: hydrate, note load changes, and keep at least one easy day between repeated heavy patterns.",
@@ -2010,6 +2105,41 @@ private fun WorkoutHistoryPanel(logs: List<WorkoutLog>) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun WorkoutLogRow(log: WorkoutLog) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(Surface)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.CheckCircle,
+            contentDescription = null,
+            tint = Primary,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = log.workoutName.uppercase(),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black)
+            )
+            Text(
+                text = "${log.completedAtLabel()} / ${log.summaryLabel()}",
+                color = TextMuted,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+        Badge(text = "W${log.cycleIndex}")
     }
 }
 
@@ -2358,6 +2488,27 @@ private fun WorkoutLog.completedAtLabel(): String {
         .ofEpochMilli(completedAtEpochMillis)
         .atZone(java.time.ZoneId.systemDefault())
         .format(formatter)
+}
+
+private fun WorkoutLog.durationLabel(): String =
+    if (durationSeconds > 0) durationSeconds.toTimerLabel() else "No timer"
+
+private fun WorkoutLog.completionPercent(): Int =
+    if (totalSets <= 0) 0 else (completedSets * 100) / totalSets
+
+private fun WorkoutLog.summaryLabel(): String {
+    val setSummary = if (totalSets > 0) {
+        "$completedSets/$totalSets sets"
+    } else {
+        "sets not tracked"
+    }
+    val movementSummary = if (totalExercises > 0) {
+        "$completedExercises/$totalExercises moves"
+    } else {
+        "moves not tracked"
+    }
+
+    return "${completionPercent()}% / $setSummary / $movementSummary / ${durationLabel()}"
 }
 
 @Composable
