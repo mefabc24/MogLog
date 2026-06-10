@@ -837,6 +837,14 @@ private fun WorkoutsScreen(
 
             SessionPrepPanel(workout = workout)
 
+            QuickCoachPanel(
+                services = services,
+                workout = workout,
+                exerciseRepository = services.exerciseRepository,
+                completedExercises = completedExercises,
+                totalExercises = workout.exercises.size
+            )
+
             workout.exercises.forEachIndexed { index, workoutExercise ->
                 val exercise = services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
                 AssignedExerciseCard(
@@ -913,6 +921,183 @@ private fun WorkoutsScreen(
             )
         }
     }
+}
+
+@Composable
+private fun QuickCoachPanel(
+    services: MogLogServices,
+    workout: Workout,
+    exerciseRepository: ExerciseRepository,
+    completedExercises: Int,
+    totalExercises: Int
+) {
+    var input by remember(workout.id) { mutableStateOf("") }
+    var messages by remember(workout.id) {
+        mutableStateOf(
+            listOf(
+                ChatMessage(
+                    role = ROLE_ASSISTANT,
+                    content = "Ask a quick in-session question about load, form, swaps, rest, or pacing."
+                )
+            )
+        )
+    }
+    var isWaiting by remember(workout.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun submit(question: String) {
+        val trimmedQuestion = question.trim()
+        if (trimmedQuestion.isBlank() || isWaiting) return
+
+        input = ""
+        messages = messages + ChatMessage(role = ROLE_USER, content = trimmedQuestion)
+        scope.launch {
+            isWaiting = true
+            try {
+                val contextPrompt = workout.quickCoachPrompt(
+                    exerciseRepository = exerciseRepository,
+                    completedExercises = completedExercises,
+                    totalExercises = totalExercises,
+                    question = trimmedQuestion
+                )
+                val answer = withContext(Dispatchers.IO) {
+                    services.aiService.sendMessages(
+                        listOf(AiChatTurn(role = ROLE_USER, content = contextPrompt))
+                    )
+                }
+                messages = messages + ChatMessage(role = ROLE_ASSISTANT, content = answer)
+            } catch (error: Exception) {
+                messages = messages + ChatMessage(
+                    role = ROLE_ASSISTANT,
+                    content = error.message ?: "Coach is unavailable right now."
+                )
+            } finally {
+                isWaiting = false
+            }
+        }
+    }
+
+    DetailPanel(title = "Quick Coach") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            messages.takeLast(3).forEach { message ->
+                QuickCoachBubble(message = message)
+            }
+            if (isWaiting) {
+                WaitingDots()
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "Form cue",
+                    "Pick a load",
+                    "Swap this move",
+                    "Rest timer"
+                ).forEach { suggestion ->
+                    TextButton(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Surface),
+                        enabled = !isWaiting,
+                        colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
+                        onClick = { submit(suggestion) }
+                    ) {
+                        Text(
+                            suggestion.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DarkTextField(
+                    modifier = Modifier.weight(1f),
+                    value = input,
+                    onValueChange = { input = it },
+                    placeholder = "Ask mid-set...",
+                    enabled = !isWaiting
+                )
+                TextButton(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (isWaiting) PrimarySoft else Primary),
+                    enabled = !isWaiting,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = Color.White,
+                        disabledContentColor = TextMuted
+                    ),
+                    onClick = { submit(input) }
+                ) {
+                    if (isWaiting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(Icons.Filled.Send, contentDescription = "Ask coach")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickCoachBubble(message: ChatMessage) {
+    val isUser = message.role == ROLE_USER
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (isUser) PrimarySoft else Surface)
+                .border(BorderStroke(1.dp, if (isUser) Primary else Border), RoundedCornerShape(2.dp))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = if (isUser) "YOU" else "COACH",
+                color = if (isUser) Accent else Primary,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+            )
+            Text(
+                text = message.content,
+                color = TextPrimary,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+private fun Workout.quickCoachPrompt(
+    exerciseRepository: ExerciseRepository,
+    completedExercises: Int,
+    totalExercises: Int,
+    question: String
+): String {
+    val assignedExercises = exercises.joinToString("; ") { workoutExercise ->
+        val exerciseName = exerciseRepository.getExerciseById(workoutExercise.exerciseId)?.name ?: workoutExercise.exerciseId
+        "$exerciseName ${workoutExercise.repScheme}, rest ${workoutExercise.restLabel()}"
+    }
+
+    return """
+        The user is mid-workout in MogLog.
+        Current session: $name.
+        Progress: $completedExercises of $totalExercises exercises checked off.
+        Assigned work: $assignedExercises.
+        Answer the user's in-session fitness question with practical, concise advice. If they mention sharp pain, injury, dizziness, or numbness, tell them to stop the set and seek qualified help.
+        User question: $question
+    """.trimIndent()
 }
 
 @Composable
