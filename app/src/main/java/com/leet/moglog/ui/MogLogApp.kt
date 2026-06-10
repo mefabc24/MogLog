@@ -844,14 +844,15 @@ private fun WorkoutsScreen(
     val isNextWorkout = selectedIndex == nextIndex
     val completedThisCycle = if (displayWorkouts.isEmpty()) 0 else state.logs.size % displayWorkouts.size
     val cycleNumber = if (displayWorkouts.isEmpty()) 1 else state.logs.size / displayWorkouts.size + 1
-    val setProgress = remember(selectedWorkout?.id, sessionRunKey, refreshKey) {
+    val selectedWorkoutStateKey = selectedWorkout?.stableWorkoutUiKey()
+    val setProgress = remember(selectedWorkoutStateKey, sessionRunKey, refreshKey) {
         mutableStateListOf<Int>().apply {
             repeat(selectedWorkout?.exercises?.size ?: 0) {
                 add(0)
             }
         }
     }
-    val setTargetAdjustments = remember(selectedWorkout?.id, sessionRunKey, refreshKey) {
+    val setTargetAdjustments = remember(selectedWorkoutStateKey, sessionRunKey, refreshKey) {
         mutableStateListOf<Int>().apply {
             repeat(selectedWorkout?.exercises?.size ?: 0) {
                 add(0)
@@ -1893,8 +1894,9 @@ private fun QuickCoachPanel(
     completedExercises: Int,
     totalExercises: Int
 ) {
-    var input by remember(workout.id) { mutableStateOf("") }
-    var messages by remember(workout.id) {
+    val workoutStateKey = remember(workout) { workout.stableWorkoutUiKey() }
+    var input by remember(workoutStateKey) { mutableStateOf("") }
+    var messages by remember(workoutStateKey) {
         mutableStateOf(
             listOf(
                 ChatMessage(
@@ -1904,9 +1906,9 @@ private fun QuickCoachPanel(
             )
         )
     }
-    var isWaiting by remember(workout.id) { mutableStateOf(false) }
+    var isWaiting by remember(workoutStateKey) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val suggestions = remember(workout.id, completedExercises) {
+    val suggestions = remember(workoutStateKey, completedExercises) {
         workout.quickCoachSuggestions(exerciseRepository, completedExercises)
     }
 
@@ -2019,6 +2021,19 @@ private data class QuickCoachSuggestion(
     val prompt: String,
     val fallbackAnswer: String
 )
+
+private fun Workout.stableWorkoutUiKey(): String {
+    val exerciseKey = exercises.joinToString("|") { workoutExercise ->
+        listOf(
+            workoutExercise.exerciseId,
+            workoutExercise.sets,
+            workoutExercise.reps,
+            workoutExercise.restTimeSeconds ?: 0,
+            workoutExercise.restAfterExerciseSeconds ?: 0
+        ).joinToString(":")
+    }
+    return "$name|$exerciseKey"
+}
 
 @Composable
 private fun QuickCoachBubble(message: ChatMessage) {
