@@ -53,9 +53,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
@@ -771,6 +773,8 @@ private fun WorkoutsScreen(
 ) {
     var state by remember { mutableStateOf(ActiveState()) }
     var isLoading by remember { mutableStateOf(false) }
+    var selectedWorkoutIndex by remember { mutableIntStateOf(0) }
+    var selectedExercise by remember { mutableStateOf<Exercise?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(refreshKey) {
@@ -780,8 +784,33 @@ private fun WorkoutsScreen(
     val fallbackTemplate = services.workoutTemplateRepository.getAllTemplates().firstOrNull()
     val displayWorkouts = state.plan?.workouts ?: fallbackTemplate?.workouts ?: emptyList()
     val nextIndex = if (displayWorkouts.isEmpty()) 0 else state.logs.size % displayWorkouts.size
-    val nextWorkout = displayWorkouts.getOrNull(nextIndex)
+    LaunchedEffect(displayWorkouts.size, nextIndex, state.plan?.id) {
+        selectedWorkoutIndex = nextIndex
+    }
+    val selectedWorkout = displayWorkouts.getOrNull(selectedWorkoutIndex) ?: displayWorkouts.getOrNull(nextIndex)
+    val selectedIndex = displayWorkouts.indexOf(selectedWorkout).takeIf { it >= 0 } ?: nextIndex
+    val isNextWorkout = selectedIndex == nextIndex
     val completedThisCycle = if (displayWorkouts.isEmpty()) 0 else state.logs.size % displayWorkouts.size
+    val exerciseCompletion = remember(selectedWorkout?.id, refreshKey) {
+        mutableStateListOf<Boolean>().apply {
+            repeat(selectedWorkout?.exercises?.size ?: 0) {
+                add(false)
+            }
+        }
+    }
+    val completedExercises = exerciseCompletion.count { it }
+    val completionPercent = if (exerciseCompletion.isEmpty()) 0 else (completedExercises * 100) / exerciseCompletion.size
+    val canLogSelectedSession = state.plan != null && selectedWorkout != null && isNextWorkout
+
+    selectedExercise?.let { exercise ->
+        ExerciseDetailScreen(
+            exercise = exercise,
+            backLabel = "Session",
+            kicker = "Assigned Movement",
+            onBack = { selectedExercise = null }
+        )
+        return
+    }
 
     AppScreen {
         Hero(
@@ -791,46 +820,78 @@ private fun WorkoutsScreen(
                 ?: "${services.workoutTemplateRepository.getAllTemplates().size} ported protocols online"
         )
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(2.dp))
-                .background(Brush.linearGradient(listOf(Primary, PrimaryDark, PrimarySoft)))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text("NEXT SESSION", color = Color.White, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black))
-            Text(nextWorkout?.name?.uppercase() ?: "COMPLETE ONBOARDING", color = Color.White, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black))
-            Text(
-                if (displayWorkouts.isNotEmpty()) "$completedThisCycle/${displayWorkouts.size} complete this cycle" else "Generate a plan to begin",
-                color = Color.White,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-            )
+        AnimatedVisibility(state.plan == null) {
+            PrimaryButton(text = "Generate Plan", onClick = onOpenOnboarding)
         }
 
-        AnimatedVisibility(state.plan != null && nextWorkout != null) {
-            PrimaryButton(text = if (isLoading) "Logging..." else "Log Session Complete", enabled = !isLoading) {
-                val plan = state.plan
-                if (plan != null && nextWorkout != null) {
-                    scope.launch {
-                        isLoading = true
-                        withContext(Dispatchers.IO) {
-                            services.workoutLogRepository.create(
-                                WorkoutLog(
-                                    workoutPlanId = plan.id,
-                                    workoutName = nextWorkout.name
-                                )
-                            )
+        selectedWorkout?.let { workout ->
+            ActiveSessionPanel(
+                workout = workout,
+                selectedIndex = selectedIndex,
+                totalWorkouts = displayWorkouts.size,
+                completedThisCycle = completedThisCycle,
+                completedExercises = completedExercises,
+                completionPercent = completionPercent,
+                isNextWorkout = isNextWorkout
+            )
+
+            SessionPrepPanel(workout = workout)
+
+            workout.exercises.forEachIndexed { index, workoutExercise ->
+                val exercise = services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
+                AssignedExerciseCard(
+                    position = index + 1,
+                    workoutExercise = workoutExercise,
+                    exercise = exercise,
+                    isComplete = exerciseCompletion.getOrNull(index) == true,
+                    onToggleComplete = {
+                        if (index in exerciseCompletion.indices) {
+                            exerciseCompletion[index] = !exerciseCompletion[index]
                         }
-                        isLoading = false
-                        onChanged()
+                    },
+                    onPreview = {
+                        if (exercise != null) {
+                            selectedExercise = exercise
+                        }
+                    }
+                )
+            }
+
+            AnimatedVisibility(canLogSelectedSession) {
+                PrimaryButton(
+                    text = when {
+                        isLoading -> "Logging..."
+                        exerciseCompletion.isNotEmpty() && completedExercises == exerciseCompletion.size -> "Finish And Log Session"
+                        else -> "Log Session Complete"
+                    },
+                    enabled = !isLoading
+                ) {
+                    val plan = state.plan
+                    if (plan != null) {
+                        scope.launch {
+                            isLoading = true
+                            withContext(Dispatchers.IO) {
+                                services.workoutLogRepository.create(
+                                    WorkoutLog(
+                                        workoutPlanId = plan.id,
+                                        workoutName = workout.name
+                                    )
+                                )
+                            }
+                            isLoading = false
+                            onChanged()
+                        }
                     }
                 }
             }
-        }
 
-        AnimatedVisibility(state.plan == null) {
-            PrimaryButton(text = "Generate Plan", onClick = onOpenOnboarding)
+            AnimatedVisibility(state.plan != null && !isNextWorkout) {
+                FeatureCard(
+                    title = "Preview Mode",
+                    description = "This session is available for planning and tutorial review. Log the highlighted next session to advance the cycle.",
+                    badge = "Preview"
+                )
+            }
         }
 
         FeatureCard(
@@ -844,9 +905,233 @@ private fun WorkoutsScreen(
             FeatureCard(
                 title = workout.name,
                 description = workout.exerciseSummary(services.exerciseRepository),
-                badge = if (index == nextIndex) "Next" else "D${index + 1}"
+                badge = if (index == nextIndex) "Next" else "D${index + 1}",
+                footer = "${workout.durationEstimateMinutes()} min / ${workout.exercises.size} moves",
+                onClick = { selectedWorkoutIndex = index }
             )
         }
+    }
+}
+
+@Composable
+private fun ActiveSessionPanel(
+    workout: Workout,
+    selectedIndex: Int,
+    totalWorkouts: Int,
+    completedThisCycle: Int,
+    completedExercises: Int,
+    completionPercent: Int,
+    isNextWorkout: Boolean
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(Brush.linearGradient(listOf(Primary, PrimaryDark, PrimarySoft)))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (isNextWorkout) "NEXT SESSION" else "SESSION PREVIEW",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                )
+                Text(
+                    workout.name.uppercase(),
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black)
+                )
+            }
+            Badge(text = "D${selectedIndex + 1}")
+        }
+        Text(
+            "$completedThisCycle/$totalWorkouts complete this cycle / $completedExercises/${workout.exercises.size} moves checked / $completionPercent%",
+            color = Color.White,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CompactMetric(
+                modifier = Modifier.weight(1f),
+                label = "Estimate",
+                value = "${workout.durationEstimateMinutes()} min"
+            )
+            CompactMetric(
+                modifier = Modifier.weight(1f),
+                label = "Volume",
+                value = "${workout.totalWorkingSets()} sets"
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionPrepPanel(workout: Workout) {
+    DetailPanel(title = "Session Prep") {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TutorialStep(
+                number = 1,
+                text = "Warm up for ${workout.warmupMinutes()} minutes with easy cardio, ramp-up sets, and the first movement pattern."
+            )
+            TutorialStep(
+                number = 2,
+                text = "Preview any unfamiliar exercise before loading it, then use the checklist as you move through the session."
+            )
+            TutorialStep(
+                number = 3,
+                text = "Keep ${workout.averageRestLabel()} between working sets unless a card gives a specific rest target."
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssignedExerciseCard(
+    position: Int,
+    workoutExercise: com.leet.moglog.workout.WorkoutExercise,
+    exercise: Exercise?,
+    isComplete: Boolean,
+    onToggleComplete: () -> Unit,
+    onPreview: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        if (isComplete) PrimarySoft.copy(alpha = 0.78f) else SurfaceSoft.copy(alpha = 0.62f),
+                        Surface.copy(alpha = 0.42f)
+                    )
+                )
+            )
+            .border(BorderStroke(1.dp, if (isComplete) Primary else Border), RoundedCornerShape(2.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (isComplete) Primary else PrimarySoft)
+                    .border(BorderStroke(1.dp, Primary), RoundedCornerShape(2.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    position.toString().padStart(2, '0'),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    text = (exercise?.name ?: workoutExercise.exerciseId).uppercase(),
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
+                )
+                Text(
+                    text = exercise?.description ?: "Movement data is missing from the local exercise library.",
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Badge(text = if (exercise?.videoUrl.isNullOrBlank()) workoutExercise.repScheme else "Video")
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CompactMetric(
+                modifier = Modifier.weight(1f),
+                label = "Work",
+                value = workoutExercise.repScheme
+            )
+            CompactMetric(
+                modifier = Modifier.weight(1f),
+                label = "Rest",
+                value = workoutExercise.restLabel()
+            )
+        }
+
+        exercise?.let { loadedExercise ->
+            Text(
+                text = loadedExercise.muscleTarget
+                    .take(3)
+                    .joinToString(" / ") { it.muscle.name.toDisplayLabel() },
+                color = Accent,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black)
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Primary),
+                enabled = exercise != null,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = Color.White,
+                    disabledContentColor = TextMuted
+                ),
+                onClick = onPreview
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = "Preview tutorial",
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Preview",
+                    modifier = Modifier.padding(start = 8.dp),
+                    fontWeight = FontWeight.Black
+                )
+            }
+            TextButton(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (isComplete) PrimarySoft else Surface),
+                colors = ButtonDefaults.textButtonColors(contentColor = if (isComplete) Accent else TextPrimary),
+                onClick = onToggleComplete
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = "Toggle complete",
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (isComplete) "Done" else "Check",
+                    modifier = Modifier.padding(start = 8.dp),
+                    fontWeight = FontWeight.Black
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactMetric(modifier: Modifier = Modifier, label: String, value: String) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color(0x73101010))
+            .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+    ) {
+        Text(
+            label.uppercase(),
+            color = TextMuted,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+        )
+        Text(
+            value.uppercase(),
+            color = TextPrimary,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black)
+        )
     }
 }
 
@@ -856,6 +1141,46 @@ private fun Workout.exerciseSummary(exerciseRepository: ExerciseRepository): Str
     }
     return if (names.isEmpty()) "${exercises.size} exercises assigned." else names.joinToString(", ")
 }
+
+private fun Workout.totalWorkingSets(): Int = exercises.sumOf { it.sets }
+
+private fun Workout.durationEstimateMinutes(): Int {
+    val liftingMinutes = totalWorkingSets() * 2
+    val restMinutes = exercises.sumOf { exercise ->
+        val restSeconds = exercise.restTimeSeconds ?: exercise.restAfterExerciseSeconds ?: 90
+        ((restSeconds * exercise.sets) / 60).coerceAtLeast(1)
+    }
+    return (warmupMinutes() + liftingMinutes + restMinutes).coerceAtLeast(20)
+}
+
+private fun Workout.warmupMinutes(): Int =
+    when {
+        totalWorkingSets() >= 20 -> 10
+        exercises.size >= 5 -> 8
+        else -> 6
+    }
+
+private fun Workout.averageRestLabel(): String {
+    val restSeconds = exercises
+        .mapNotNull { it.restTimeSeconds ?: it.restAfterExerciseSeconds }
+        .takeIf { it.isNotEmpty() }
+        ?.average()
+        ?.toInt()
+        ?: 90
+    return restSeconds.toRestLabel()
+}
+
+private fun com.leet.moglog.workout.WorkoutExercise.restLabel(): String =
+    (restTimeSeconds ?: restAfterExerciseSeconds ?: 90).toRestLabel()
+
+private fun Int.toRestLabel(): String =
+    if (this >= 60) {
+        val minutes = this / 60
+        val seconds = this % 60
+        if (seconds == 0) "${minutes}m" else "${minutes}m ${seconds}s"
+    } else {
+        "${this}s"
+    }
 
 @Composable
 private fun LibraryScreen(
@@ -981,6 +1306,8 @@ private fun LibraryScreen(
 @Composable
 private fun ExerciseDetailScreen(
     exercise: Exercise,
+    backLabel: String = "Library",
+    kicker: String = "Movement Detail",
     onBack: () -> Unit
 ) {
     val primaryTargets = exercise.muscleTarget
@@ -1015,7 +1342,7 @@ private fun ExerciseDetailScreen(
                     tint = TextPrimary
                 )
                 Text(
-                    text = "Library",
+                    text = backLabel,
                     modifier = Modifier.padding(start = 8.dp),
                     fontWeight = FontWeight.Black
                 )
@@ -1023,7 +1350,7 @@ private fun ExerciseDetailScreen(
         }
         item {
             Hero(
-                kicker = "Movement Detail",
+                kicker = kicker,
                 title = exercise.name,
                 subtitle = "${exercise.difficulty.name.toDisplayLabel()} / ${exercise.equipment.joinToString(", ") { it.name.toDisplayLabel() }}"
             )
