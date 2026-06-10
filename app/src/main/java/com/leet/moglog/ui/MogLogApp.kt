@@ -1906,8 +1906,11 @@ private fun QuickCoachPanel(
     }
     var isWaiting by remember(workout.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val suggestions = remember(workout.id, completedExercises) {
+        workout.quickCoachSuggestions(exerciseRepository, completedExercises)
+    }
 
-    fun submit(question: String) {
+    fun submit(question: String, fallbackAnswer: String? = null) {
         val trimmedQuestion = question.trim()
         if (trimmedQuestion.isBlank() || isWaiting) return
 
@@ -1929,9 +1932,14 @@ private fun QuickCoachPanel(
                 }
                 messages = messages + ChatMessage(role = ROLE_ASSISTANT, content = answer)
             } catch (error: Exception) {
+                val fallback = fallbackAnswer ?: workout.quickCoachFallbackAnswer(
+                    exerciseRepository = exerciseRepository,
+                    completedExercises = completedExercises,
+                    question = trimmedQuestion
+                )
                 messages = messages + ChatMessage(
                     role = ROLE_ASSISTANT,
-                    content = error.message ?: "Coach is unavailable right now."
+                    content = fallback
                 )
             } finally {
                 isWaiting = false
@@ -1951,22 +1959,17 @@ private fun QuickCoachPanel(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(
-                    "Form cue",
-                    "Pick a load",
-                    "Swap this move",
-                    "Rest timer"
-                ).forEach { suggestion ->
+                suggestions.forEach { suggestion ->
                     TextButton(
                         modifier = Modifier
                             .clip(RoundedCornerShape(2.dp))
                             .background(Surface),
                         enabled = !isWaiting,
                         colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
-                        onClick = { submit(suggestion) }
+                        onClick = { submit(suggestion.prompt, suggestion.fallbackAnswer) }
                     ) {
                         Text(
-                            suggestion.uppercase(),
+                            suggestion.label.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
                         )
                     }
@@ -2011,6 +2014,12 @@ private fun QuickCoachPanel(
     }
 }
 
+private data class QuickCoachSuggestion(
+    val label: String,
+    val prompt: String,
+    val fallbackAnswer: String
+)
+
 @Composable
 private fun QuickCoachBubble(message: ChatMessage) {
     val isUser = message.role == ROLE_USER
@@ -2039,6 +2048,90 @@ private fun QuickCoachBubble(message: ChatMessage) {
             )
         }
     }
+}
+
+private fun Workout.quickCoachSuggestions(
+    exerciseRepository: ExerciseRepository,
+    completedExercises: Int
+): List<QuickCoachSuggestion> {
+    val currentExercise = currentCoachExerciseName(exerciseRepository, completedExercises)
+    val currentRest = currentCoachRestLabel(completedExercises)
+
+    return listOf(
+        QuickCoachSuggestion(
+            label = "Form cue",
+            prompt = "Give me one form cue for $currentExercise.",
+            fallbackAnswer = "For $currentExercise: brace first, move under control, and stop the set if reps get sloppy or painful."
+        ),
+        QuickCoachSuggestion(
+            label = "Pick a load",
+            prompt = "Help me pick the right load for $currentExercise.",
+            fallbackAnswer = "Use a load that leaves 1 to 3 clean reps in reserve. If warm-up reps slow down early, drop 5 to 10 percent."
+        ),
+        QuickCoachSuggestion(
+            label = "Swap this move",
+            prompt = "Suggest a safe swap for $currentExercise.",
+            fallbackAnswer = "Swap $currentExercise for a similar pattern you can do pain-free with the same rep target and controlled tempo."
+        ),
+        QuickCoachSuggestion(
+            label = "Rest timer",
+            prompt = "How long should I rest before the next set?",
+            fallbackAnswer = "Rest about $currentRest. Start the next set when breathing is controlled and the target muscles feel ready."
+        )
+    )
+}
+
+private fun Workout.quickCoachFallbackAnswer(
+    exerciseRepository: ExerciseRepository,
+    completedExercises: Int,
+    question: String
+): String {
+    val currentExercise = currentCoachExerciseName(exerciseRepository, completedExercises)
+    val currentRest = currentCoachRestLabel(completedExercises)
+    val normalized = question.lowercase()
+
+    return when {
+        listOf("pain", "injury", "dizzy", "dizziness", "numb").any { it in normalized } ->
+            "Stop the set now. If pain, dizziness, numbness, or injury symptoms continue, get qualified medical help before training again."
+        "form" in normalized || "cue" in normalized ->
+            "For $currentExercise: brace first, keep the rep path controlled, and end the set before technique breaks."
+        "load" in normalized || "weight" in normalized ->
+            "Use a load that leaves 1 to 3 clean reps in reserve. If reps grind early, reduce the load by 5 to 10 percent."
+        "swap" in normalized || "alternative" in normalized ->
+            "Swap $currentExercise for the same movement pattern and keep the same reps. Choose the pain-free option you can control best."
+        "rest" in normalized || "break" in normalized || "timer" in normalized ->
+            "Rest about $currentRest. Add 30 seconds if your breathing or setup still feels rushed."
+        else ->
+            "Keep the next set controlled: brace, use the planned reps, leave 1 to 3 reps in reserve, and stop if anything feels sharp or unsafe."
+    }
+}
+
+private fun Workout.currentCoachExerciseName(
+    exerciseRepository: ExerciseRepository,
+    completedExercises: Int
+): String {
+    val workoutExercise = currentCoachWorkoutExercise(completedExercises) ?: exercises.firstOrNull()
+    return workoutExercise?.let { exerciseRepository.getExerciseById(it.exerciseId)?.name ?: it.exerciseId }
+        ?: "the current exercise"
+}
+
+private fun Workout.currentCoachRestLabel(completedExercises: Int): String {
+    return currentCoachWorkoutExercise(completedExercises)?.restLabel()
+        ?: exercises.firstOrNull()?.restLabel()
+        ?: "60 to 90 seconds"
+}
+
+private fun Workout.currentCoachWorkoutExercise(completedExercises: Int): com.leet.moglog.workout.WorkoutExercise? {
+    if (exercises.isEmpty()) return null
+
+    var remainingCompletedSets = completedExercises.coerceAtLeast(0)
+    exercises.forEach { workoutExercise ->
+        if (remainingCompletedSets < workoutExercise.sets) {
+            return workoutExercise
+        }
+        remainingCompletedSets -= workoutExercise.sets
+    }
+    return exercises.last()
 }
 
 private fun Workout.quickCoachPrompt(
