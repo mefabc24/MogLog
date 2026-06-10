@@ -1,6 +1,9 @@
 package com.leet.moglog.ui
 
 import android.content.Context
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -38,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
@@ -75,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.room.Room
 import com.leet.moglog.chat.AiChatRepository.Companion.ROLE_ASSISTANT
 import com.leet.moglog.chat.AiChatRepository.Companion.ROLE_USER
@@ -830,6 +835,7 @@ private fun LibraryScreen(services: MogLogServices) {
     var query by remember { mutableStateOf("") }
     var difficulty by remember { mutableStateOf<Difficulty?>(null) }
     var equipment by remember { mutableStateOf<Equipment?>(null) }
+    var selectedExercise by remember { mutableStateOf<Exercise?>(null) }
     var entered by remember { mutableStateOf(false) }
     val introAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
@@ -862,6 +868,14 @@ private fun LibraryScreen(services: MogLogServices) {
 
     LaunchedEffect(Unit) {
         entered = true
+    }
+
+    selectedExercise?.let { exercise ->
+        ExerciseDetailScreen(
+            exercise = exercise,
+            onBack = { selectedExercise = null }
+        )
+        return
     }
 
     LazyColumn(
@@ -914,18 +928,270 @@ private fun LibraryScreen(services: MogLogServices) {
             )
         }
         items(
-            items = filteredExercises.take(18),
+            items = filteredExercises,
             key = { it.id }
         ) { exercise ->
             FeatureCard(
                 title = exercise.name,
                 description = exercise.description,
-                badge = exercise.difficulty.name,
-                footer = exercise.equipment.take(3).joinToString(", ") { it.name.replace('_', ' ') }
+                badge = if (exercise.videoUrl.isNullOrBlank()) exercise.difficulty.name else "Video",
+                footer = exercise.equipment.take(3).joinToString(", ") { it.name.toDisplayLabel() },
+                onClick = { selectedExercise = exercise }
             )
         }
     }
 }
+
+@Composable
+private fun ExerciseDetailScreen(
+    exercise: Exercise,
+    onBack: () -> Unit
+) {
+    val primaryTargets = exercise.muscleTarget
+        .sortedByDescending { it.effectivenessLevel.ordinal }
+        .take(4)
+    val tutorialSteps = exercise.tutorialSteps()
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    listOf(Background, Color(0xFF171111), Background)
+                )
+            )
+            .padding(horizontal = 20.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { AppHeader() }
+        item {
+            TextButton(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(2.dp))
+                    .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp)),
+                colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
+                onClick = onBack
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ArrowBack,
+                    contentDescription = null,
+                    tint = TextPrimary
+                )
+                Text(
+                    text = "Library",
+                    modifier = Modifier.padding(start = 8.dp),
+                    fontWeight = FontWeight.Black
+                )
+            }
+        }
+        item {
+            Hero(
+                kicker = "Movement Detail",
+                title = exercise.name,
+                subtitle = "${exercise.difficulty.name.toDisplayLabel()} / ${exercise.equipment.joinToString(", ") { it.name.toDisplayLabel() }}"
+            )
+        }
+        item {
+            ExerciseVideoPlayer(videoUrl = exercise.videoUrl)
+        }
+        item {
+            DetailPanel(title = "Description") {
+                Text(
+                    text = exercise.description,
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodyLarge
+                )
+            }
+        }
+        item {
+            DetailPanel(title = "Tutorial") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    tutorialSteps.forEachIndexed { index, step ->
+                        TutorialStep(
+                            number = index + 1,
+                            text = step
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            DetailPanel(title = "Primary Targets") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    primaryTargets.forEach { target ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = target.muscle.name.toDisplayLabel(),
+                                color = TextPrimary,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Badge(text = target.effectivenessLevel.name)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExerciseVideoPlayer(videoUrl: String?) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(236.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color.Black)
+            .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (videoUrl.isNullOrBlank()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Badge(text = "Video pending")
+                Text(
+                    text = "Tutorial video will appear here once a source is added.",
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        } else {
+            var playbackError by remember(videoUrl) { mutableStateOf<String?>(null) }
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context ->
+                    VideoView(context).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        val mediaController = MediaController(context)
+                        mediaController.setAnchorView(this)
+                        setMediaController(mediaController)
+                        tag = videoUrl
+                        setVideoURI(Uri.parse(videoUrl))
+                        setOnPreparedListener { player ->
+                            player.isLooping = true
+                            start()
+                        }
+                        setOnErrorListener { _, _, _ ->
+                            playbackError = "Video konnte nicht geladen werden."
+                            true
+                        }
+                    }
+                },
+                update = { videoView ->
+                    if (videoView.tag != videoUrl) {
+                        playbackError = null
+                        videoView.tag = videoUrl
+                        videoView.setVideoURI(Uri.parse(videoUrl))
+                        videoView.start()
+                    }
+                }
+            )
+            playbackError?.let { error ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xE6090909)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = error,
+                        color = Danger,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailPanel(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color(0xAA151517))
+            .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = title.uppercase(),
+            color = Primary,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black)
+        )
+        content()
+    }
+}
+
+@Composable
+private fun TutorialStep(
+    number: Int,
+    text: String
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(PrimarySoft)
+                .border(BorderStroke(1.dp, Primary), RoundedCornerShape(2.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = number.toString(),
+                color = Accent,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black)
+            )
+        }
+        Text(
+            modifier = Modifier.weight(1f),
+            text = text,
+            color = TextMuted,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+}
+
+private fun Exercise.tutorialSteps(): List<String> {
+    if (id == "lat_pulldown") {
+        return listOf(
+            "Set the thigh pad tight enough that your hips stay down while the cable pulls upward.",
+            "Grip the bar slightly wider than shoulder width, lean back only a little, and brace your ribs down.",
+            "Start each rep by driving your elbows down toward your sides instead of pulling with your hands.",
+            "Pull to upper chest height, pause briefly, then let the bar rise until your lats are stretched without shrugging.",
+            "Keep the torso quiet. If you need to swing, reduce the load."
+        )
+    }
+
+    val mainMuscle = muscleTarget.firstOrNull()?.muscle?.name?.toDisplayLabel() ?: "target muscle"
+    val equipmentText = equipment.firstOrNull()?.name?.toDisplayLabel()?.lowercase() ?: "setup"
+    return listOf(
+        "Set up the $equipmentText so the movement path feels controlled before loading the exercise heavily.",
+        "Brace your trunk, keep the joints stacked, and begin each rep from a stable position.",
+        "Move through the full range you can control while keeping tension on the $mainMuscle.",
+        "Pause briefly where the target muscle is most challenged, then return with a slow eccentric.",
+        "Stop the set when technique breaks or momentum takes over."
+    )
+}
+
+private fun String.toDisplayLabel(): String =
+    lowercase()
+        .split('_')
+        .joinToString(" ") { part -> part.replaceFirstChar { char -> char.uppercase() } }
 
 @Composable
 private fun ProfileScreen(
