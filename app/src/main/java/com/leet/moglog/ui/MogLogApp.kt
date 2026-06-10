@@ -775,6 +775,8 @@ private fun WorkoutsScreen(
     var isLoading by remember { mutableStateOf(false) }
     var selectedWorkoutIndex by remember { mutableIntStateOf(0) }
     var selectedExercise by remember { mutableStateOf<Exercise?>(null) }
+    var workoutStarted by remember { mutableStateOf(false) }
+    var sessionRunKey by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(refreshKey) {
@@ -786,12 +788,14 @@ private fun WorkoutsScreen(
     val nextIndex = if (displayWorkouts.isEmpty()) 0 else state.logs.size % displayWorkouts.size
     LaunchedEffect(displayWorkouts.size, nextIndex, state.plan?.id) {
         selectedWorkoutIndex = nextIndex
+        workoutStarted = false
+        sessionRunKey++
     }
     val selectedWorkout = displayWorkouts.getOrNull(selectedWorkoutIndex) ?: displayWorkouts.getOrNull(nextIndex)
     val selectedIndex = displayWorkouts.indexOf(selectedWorkout).takeIf { it >= 0 } ?: nextIndex
     val isNextWorkout = selectedIndex == nextIndex
     val completedThisCycle = if (displayWorkouts.isEmpty()) 0 else state.logs.size % displayWorkouts.size
-    val exerciseCompletion = remember(selectedWorkout?.id, refreshKey) {
+    val exerciseCompletion = remember(selectedWorkout?.id, sessionRunKey, refreshKey) {
         mutableStateListOf<Boolean>().apply {
             repeat(selectedWorkout?.exercises?.size ?: 0) {
                 add(false)
@@ -800,7 +804,7 @@ private fun WorkoutsScreen(
     }
     val completedExercises = exerciseCompletion.count { it }
     val completionPercent = if (exerciseCompletion.isEmpty()) 0 else (completedExercises * 100) / exerciseCompletion.size
-    val canLogSelectedSession = state.plan != null && selectedWorkout != null && isNextWorkout
+    val canLogSelectedSession = state.plan != null && selectedWorkout != null
 
     selectedExercise?.let { exercise ->
         ExerciseDetailScreen(
@@ -825,80 +829,112 @@ private fun WorkoutsScreen(
         }
 
         selectedWorkout?.let { workout ->
-            ActiveSessionPanel(
-                workout = workout,
+            WorkoutSelectorPanel(
+                workouts = displayWorkouts,
                 selectedIndex = selectedIndex,
-                totalWorkouts = displayWorkouts.size,
-                completedThisCycle = completedThisCycle,
-                completedExercises = completedExercises,
-                completionPercent = completionPercent,
-                isNextWorkout = isNextWorkout
-            )
-
-            SessionPrepPanel(workout = workout)
-
-            QuickCoachPanel(
-                services = services,
-                workout = workout,
+                nextIndex = nextIndex,
                 exerciseRepository = services.exerciseRepository,
-                completedExercises = completedExercises,
-                totalExercises = workout.exercises.size
+                onSelect = { index ->
+                    selectedWorkoutIndex = index
+                    workoutStarted = false
+                    sessionRunKey++
+                }
             )
 
-            workout.exercises.forEachIndexed { index, workoutExercise ->
-                val exercise = services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
-                AssignedExerciseCard(
-                    position = index + 1,
-                    workoutExercise = workoutExercise,
-                    exercise = exercise,
-                    isComplete = exerciseCompletion.getOrNull(index) == true,
-                    onToggleComplete = {
-                        if (index in exerciseCompletion.indices) {
-                            exerciseCompletion[index] = !exerciseCompletion[index]
-                        }
+            if (!workoutStarted) {
+                WorkoutStartPanel(
+                    workout = workout,
+                    selectedIndex = selectedIndex,
+                    totalWorkouts = displayWorkouts.size,
+                    completedThisCycle = completedThisCycle,
+                    isNextWorkout = isNextWorkout,
+                    exerciseRepository = services.exerciseRepository,
+                    onStart = {
+                        workoutStarted = true
+                        sessionRunKey++
                     },
-                    onPreview = {
-                        if (exercise != null) {
-                            selectedExercise = exercise
-                        }
+                    onPreviewExercise = { exercise ->
+                        selectedExercise = exercise
                     }
                 )
-            }
+            } else {
+                ActiveSessionPanel(
+                    workout = workout,
+                    selectedIndex = selectedIndex,
+                    totalWorkouts = displayWorkouts.size,
+                    completedThisCycle = completedThisCycle,
+                    completedExercises = completedExercises,
+                    completionPercent = completionPercent,
+                    isNextWorkout = isNextWorkout
+                )
 
-            AnimatedVisibility(canLogSelectedSession) {
-                PrimaryButton(
-                    text = when {
-                        isLoading -> "Logging..."
-                        exerciseCompletion.isNotEmpty() && completedExercises == exerciseCompletion.size -> "Finish And Log Session"
-                        else -> "Log Session Complete"
-                    },
-                    enabled = !isLoading
-                ) {
-                    val plan = state.plan
-                    if (plan != null) {
-                        scope.launch {
-                            isLoading = true
-                            withContext(Dispatchers.IO) {
-                                services.workoutLogRepository.create(
-                                    WorkoutLog(
-                                        workoutPlanId = plan.id,
-                                        workoutName = workout.name
-                                    )
-                                )
+                SessionPrepPanel(workout = workout)
+
+                QuickCoachPanel(
+                    services = services,
+                    workout = workout,
+                    exerciseRepository = services.exerciseRepository,
+                    completedExercises = completedExercises,
+                    totalExercises = workout.exercises.size
+                )
+
+                workout.exercises.forEachIndexed { index, workoutExercise ->
+                    val exercise = services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
+                    AssignedExerciseCard(
+                        position = index + 1,
+                        workoutExercise = workoutExercise,
+                        exercise = exercise,
+                        isComplete = exerciseCompletion.getOrNull(index) == true,
+                        onToggleComplete = {
+                            if (index in exerciseCompletion.indices) {
+                                exerciseCompletion[index] = !exerciseCompletion[index]
                             }
-                            isLoading = false
-                            onChanged()
+                        },
+                        onPreview = {
+                            if (exercise != null) {
+                                selectedExercise = exercise
+                            }
+                        }
+                    )
+                }
+
+                AnimatedVisibility(canLogSelectedSession) {
+                    PrimaryButton(
+                        text = when {
+                            isLoading -> "Logging..."
+                            exerciseCompletion.isNotEmpty() && completedExercises == exerciseCompletion.size -> "Finish Workout"
+                            else -> "Finish Workout Anyway"
+                        },
+                        enabled = !isLoading
+                    ) {
+                        val plan = state.plan
+                        if (plan != null) {
+                            scope.launch {
+                                isLoading = true
+                                withContext(Dispatchers.IO) {
+                                    services.workoutLogRepository.create(
+                                        WorkoutLog(
+                                            workoutPlanId = plan.id,
+                                            workoutName = workout.name
+                                        )
+                                    )
+                                }
+                                isLoading = false
+                                workoutStarted = false
+                                sessionRunKey++
+                                onChanged()
+                            }
                         }
                     }
                 }
-            }
 
-            AnimatedVisibility(state.plan != null && !isNextWorkout) {
-                FeatureCard(
-                    title = "Preview Mode",
-                    description = "This session is available for planning and tutorial review. Log the highlighted next session to advance the cycle.",
-                    badge = "Preview"
-                )
+                AnimatedVisibility(state.plan != null && !isNextWorkout) {
+                    FeatureCard(
+                        title = "Free Training",
+                        description = "You picked a workout outside the recommendation. Finishing it still adds the session to your training log.",
+                        badge = "Optional"
+                    )
+                }
             }
         }
 
@@ -911,14 +947,154 @@ private fun WorkoutsScreen(
 
         WorkoutHistoryPanel(logs = state.logs)
 
-        displayWorkouts.take(6).forEachIndexed { index, workout ->
-            FeatureCard(
-                title = workout.name,
-                description = workout.exerciseSummary(services.exerciseRepository),
-                badge = if (index == nextIndex) "Next" else "D${index + 1}",
-                footer = "${workout.durationEstimateMinutes()} min / ${workout.exercises.size} moves",
-                onClick = { selectedWorkoutIndex = index }
+    }
+}
+
+@Composable
+private fun WorkoutSelectorPanel(
+    workouts: List<Workout>,
+    selectedIndex: Int,
+    nextIndex: Int,
+    exerciseRepository: ExerciseRepository,
+    onSelect: (Int) -> Unit
+) {
+    DetailPanel(title = "Choose Workout") {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                workouts.forEachIndexed { index, workout ->
+                    val selected = index == selectedIndex
+                    TextButton(
+                        modifier = Modifier
+                            .width(142.dp)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (selected) Primary else Surface)
+                            .border(BorderStroke(1.dp, if (selected) Primary else Border), RoundedCornerShape(2.dp)),
+                        colors = ButtonDefaults.textButtonColors(contentColor = if (selected) Color.White else TextPrimary),
+                        onClick = { onSelect(index) }
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = if (index == nextIndex) "NEXT" else "DAY ${index + 1}",
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                            )
+                            Text(
+                                text = workout.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                            )
+                        }
+                    }
+                }
+            }
+            workouts.getOrNull(selectedIndex)?.let { workout ->
+                Text(
+                    text = workout.exerciseSummary(exerciseRepository),
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutStartPanel(
+    workout: Workout,
+    selectedIndex: Int,
+    totalWorkouts: Int,
+    completedThisCycle: Int,
+    isNextWorkout: Boolean,
+    exerciseRepository: ExerciseRepository,
+    onStart: () -> Unit,
+    onPreviewExercise: (Exercise) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(Brush.linearGradient(listOf(Primary, PrimaryDark, PrimarySoft)))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (isNextWorkout) "READY TO START" else "SELECTED WORKOUT",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                )
+                Text(
+                    workout.name.uppercase(),
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black)
+                )
+            }
+            Badge(text = "D${selectedIndex + 1}")
+        }
+        Text(
+            "$completedThisCycle/$totalWorkouts complete this cycle / tap start when you are ready",
+            color = Color.White,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CompactMetric(
+                modifier = Modifier.weight(1f),
+                label = "Estimate",
+                value = "${workout.durationEstimateMinutes()} min"
             )
+            CompactMetric(
+                modifier = Modifier.weight(1f),
+                label = "Volume",
+                value = "${workout.totalWorkingSets()} sets"
+            )
+        }
+        PrimaryButton(text = "Start Workout", onClick = onStart)
+    }
+
+    DetailPanel(title = "Assigned Exercises") {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            workout.exercises.forEachIndexed { index, workoutExercise ->
+                val exercise = exerciseRepository.getExerciseById(workoutExercise.exerciseId)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Surface)
+                        .clickable(enabled = exercise != null) {
+                            exercise?.let(onPreviewExercise)
+                        }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = (index + 1).toString().padStart(2, '0'),
+                        color = Primary,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = exercise?.name?.uppercase() ?: workoutExercise.exerciseId.uppercase(),
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black)
+                        )
+                        Text(
+                            text = "${workoutExercise.repScheme} / ${workoutExercise.restLabel()} rest",
+                            color = TextMuted,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    Badge(text = if (exercise?.videoUrl.isNullOrBlank()) "Info" else "Tutorial")
+                }
+            }
         }
     }
 }
