@@ -19,7 +19,7 @@
     "name": "Incline Dumbbell Press",
     "description": "Upper chest focused pressing movement.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/be/94/3f/be943f55c4a35f5599824db11168d686.gif",
     "muscleTarget": [
       { "muscle": "PECTORALIS_MAJOR_CLAVICULAR", "effectivenessLevel": "HIGH" },
       { "muscle": "PECTORALIS_MAJOR_STERNAL", "effectivenessLevel": "MEDIUM" },
@@ -33,7 +33,7 @@
     "name": "Push Up",
     "description": "Bodyweight chest and triceps exercise.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/b0/da/7f/b0da7f7f3556befcc7cbdd0ba33be39e.gif",
     "muscleTarget": [
       { "muscle": "PECTORALIS_MAJOR_STERNAL", "effectivenessLevel": "HIGH" },
       { "muscle": "TRICEPS_LATERAL_HEAD", "effectivenessLevel": "MEDIUM" },
@@ -48,7 +48,7 @@
     "name": "Barbell Squat",
     "description": "Heavy lower body compound lift.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/9c/03/18/9c031803079f20de203ac00a52edfbe5.gif",
     "muscleTarget": [
       { "muscle": "RECTUS_FEMORIS", "effectivenessLevel": "HIGH" },
       { "muscle": "GLUTEUS_MAXIMUS", "effectivenessLevel": "HIGH" },
@@ -63,7 +63,7 @@
     "name": "Leg Press",
     "description": "Machine-based quad dominant leg exercise.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/6e/77/3d/6e773d8f6913a93bf2a3e3d31e1e3f0f.gif",
     "muscleTarget": [
       { "muscle": "RECTUS_FEMORIS", "effectivenessLevel": "HIGH" },
       { "muscle": "VASTUS_MEDIALIS", "effectivenessLevel": "HIGH" },
@@ -77,7 +77,7 @@
     "name": "Romanian Deadlift",
     "description": "Posterior chain focused hip hinge movement.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/e8/0d/14/e80d14528c2588241f7439958a805809.gif",
     "muscleTarget": [
       { "muscle": "BICEPS_FEMORIS", "effectivenessLevel": "HIGH" },
       { "muscle": "GLUTEUS_MAXIMUS", "effectivenessLevel": "HIGH" },
@@ -91,7 +91,7 @@
     "name": "Deadlift",
     "description": "Full posterior chain compound lift.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://v1.pinimg.com/videos/mc/expMp4/7d/de/5c/7dde5c4a592effa56bb06e6f4018a544_t1.mp4",
     "muscleTarget": [
       { "muscle": "GLUTEUS_MAXIMUS", "effectivenessLevel": "HIGH" },
       { "muscle": "BICEPS_FEMORIS", "effectivenessLevel": "HIGH" },
@@ -106,7 +106,7 @@
     "name": "Pull Up",
     "description": "Bodyweight vertical pulling exercise.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://v1.pinimg.com/videos/mc/expMp4/56/39/a2/5639a2f30a6da32266d2090e09a53359_t1.mp4",
     "muscleTarget": [
       { "muscle": "LATISSIMUS_DORSI", "effectivenessLevel": "HIGH" },
       { "muscle": "TERES_MAJOR", "effectivenessLevel": "MEDIUM" },
@@ -134,7 +134,7 @@
     "name": "Barbell Row",
     "description": "Horizontal pulling compound lift.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/dd/90/cd/dd90cdfac03de2afde6fabfed07d4c91.gif",
     "muscleTarget": [
       { "muscle": "LATISSIMUS_DORSI", "effectivenessLevel": "HIGH" },
       { "muscle": "RHOMBOID_MAJOR", "effectivenessLevel": "MEDIUM" },
@@ -148,7 +148,7 @@
     "name": "Seated Cable Row",
     "description": "Controlled rowing movement for the upper back.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/3b/19/fd/3b19fd3ba0efec4c4021d3a58dbdba91.gif",
     "muscleTarget": [
       { "muscle": "RHOMBOID_MAJOR", "effectivenessLevel": "HIGH" },
       { "muscle": "LATISSIMUS_DORSI", "effectivenessLevel": "MEDIUM" },
@@ -162,7 +162,7 @@
     "name": "Overhead Press",
     "description": "Vertical shoulder pressing exercise.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/73/08/8c/73088cd7a7738f8a99eeb2362dc67de8.gif",
     "muscleTarget": [
       { "muscle": "ANTERIOR_DELTOID", "effectivenessLevel": "HIGH" },
       { "muscle": "LATERAL_DELTOID", "effectivenessLevel": "MEDIUM" },
@@ -176,7 +176,7 @@
     "name": "Lateral Raise",
     "description": "Isolation exercise for the side delts.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/a9/4a/0b/a94a0b254f0d4bcf9cc64ea3818337a4.gif",
     "muscleTarget": [
       { "muscle": "LATERAL_DELTOID", "effectivenessLevel": "HIGH" },
       { "muscle": "ANTERIOR_DELTOID", "effectivenessLevel": "LOW" }
@@ -189,7 +189,7 @@
     "name": "Rear Delt Fly",
     "description": "Isolation movement for rear shoulders.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/01/6f/5e/016f5e3c2cd5088dd234c3dbc74213d4.gif",
     "muscleTarget": [
       { "muscle": "POSTERIOR_DELTOID", "effectivenessLevel": "HIGH" },
       { "muscle": "RHOMBOID_MINOR", "effectivenessLevel": "LOW" }
@@ -202,7 +202,7 @@
     "name": "Hammer Curl",
     "description": "Neutral grip curl focusing brachialis and forearm.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/9b/57/7b/9b577b9a96675b0e7f771dccad0d77d1.gif",
     "muscleTarget": [
       { "muscle": "BRACHIALIS", "effectivenessLevel": "HIGH" },
       { "muscle": "BRACHIORADIALIS", "effectivenessLevel": "MEDIUM" },
@@ -216,7 +216,7 @@
     "name": "Barbell Curl",
     "description": "Classic biceps isolation movement.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/8b/aa/70/8baa707d36a76e8bdb4dfb1b63945401.gif",
     "muscleTarget": [
       { "muscle": "BICEPS_LONG_HEAD", "effectivenessLevel": "HIGH" },
       { "muscle": "BICEPS_SHORT_HEAD", "effectivenessLevel": "HIGH" },
@@ -230,7 +230,7 @@
     "name": "Triceps Pushdown",
     "description": "Cable triceps isolation movement.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/98/78/32/987832d8ed6e670c46e0d86ae22589d9.gif",
     "muscleTarget": [
       { "muscle": "TRICEPS_LATERAL_HEAD", "effectivenessLevel": "HIGH" },
       { "muscle": "TRICEPS_MEDIAL_HEAD", "effectivenessLevel": "MEDIUM" }
@@ -243,7 +243,7 @@
     "name": "Skull Crusher",
     "description": "Overhead triceps extension on bench.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/85/8b/58/858b585e01e9f4575076c5d5adc7733f.gif",
     "muscleTarget": [
       { "muscle": "TRICEPS_LONG_HEAD", "effectivenessLevel": "HIGH" },
       { "muscle": "TRICEPS_LATERAL_HEAD", "effectivenessLevel": "MEDIUM" }
@@ -256,7 +256,7 @@
     "name": "Walking Lunge",
     "description": "Unilateral lower body movement.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/d6/20/16/d62016f26d64045bdf1344a0e2e458ed.gif",
     "muscleTarget": [
       { "muscle": "RECTUS_FEMORIS", "effectivenessLevel": "HIGH" },
       { "muscle": "GLUTEUS_MAXIMUS", "effectivenessLevel": "MEDIUM" },
@@ -270,7 +270,7 @@
     "name": "Leg Extension",
     "description": "Isolation machine for quads.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/2f/88/8a/2f888a80d3e49f5e31ee372116437540.gif",
     "muscleTarget": [
       { "muscle": "RECTUS_FEMORIS", "effectivenessLevel": "HIGH" },
       { "muscle": "VASTUS_LATERALIS", "effectivenessLevel": "HIGH" },
@@ -284,7 +284,7 @@
     "name": "Leg Curl",
     "description": "Isolation machine for hamstrings.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/6e/7b/20/6e7b20fe4aba56f1044c1277de42ab6d.gif",
     "muscleTarget": [
       { "muscle": "BICEPS_FEMORIS", "effectivenessLevel": "HIGH" },
       { "muscle": "SEMITENDINOSUS", "effectivenessLevel": "MEDIUM" }
@@ -297,7 +297,7 @@
     "name": "Calf Raise",
     "description": "Standing calf isolation exercise.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/cb/c5/54/cbc554a9c2dfada8d871473eb12382f6.gif",
     "muscleTarget": [
       { "muscle": "GASTROCNEMIUS", "effectivenessLevel": "HIGH" },
       { "muscle": "SOLEUS", "effectivenessLevel": "MEDIUM" }
@@ -310,7 +310,7 @@
     "name": "Seated Calf Raise",
     "description": "Calf movement emphasizing soleus.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/fd/19/2b/fd192bb6ef1ff52e0babb696c59500f1.gif",
     "muscleTarget": [
       { "muscle": "SOLEUS", "effectivenessLevel": "HIGH" },
       { "muscle": "GASTROCNEMIUS", "effectivenessLevel": "LOW" }
@@ -323,7 +323,7 @@
     "name": "Crunch",
     "description": "Basic abdominal flexion movement.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/38/51/df/3851df6dc0e5cb621b044c3c36c3ba14.gif",
     "muscleTarget": [
       { "muscle": "RECTUS_ABDOMINIS", "effectivenessLevel": "HIGH" }
     ],
@@ -348,7 +348,7 @@
     "name": "Russian Twist",
     "description": "Rotational core exercise.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/4f/3b/d5/4f3bd5506b5694667e3f3de34a88d3e0.gif",
     "muscleTarget": [
       { "muscle": "EXTERNAL_OBLIQUES", "effectivenessLevel": "HIGH" },
       { "muscle": "INTERNAL_OBLIQUES", "effectivenessLevel": "MEDIUM" }
@@ -361,7 +361,7 @@
     "name": "Hip Thrust",
     "description": "Glute focused hip extension exercise.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://media.tenor.com/M2Dk7ADzN84AAAAd/mask-workout-workout.gif",
     "muscleTarget": [
       { "muscle": "GLUTEUS_MAXIMUS", "effectivenessLevel": "HIGH" },
       { "muscle": "BICEPS_FEMORIS", "effectivenessLevel": "LOW" }
@@ -374,7 +374,7 @@
     "name": "Face Pull",
     "description": "Upper back and rear delt cable movement.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/fa/52/64/fa52647b7a6af21b7d85fd9628d9e0a0.gif",
     "muscleTarget": [
       { "muscle": "POSTERIOR_DELTOID", "effectivenessLevel": "HIGH" },
       { "muscle": "RHOMBOID_MAJOR", "effectivenessLevel": "MEDIUM" },
@@ -388,7 +388,7 @@
     "name": "Shrug",
     "description": "Trap isolation movement.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/33/75/a9/3375a97d4df29cf74794b71e3439a1fc.gif",
     "muscleTarget": [
       { "muscle": "UPPER_TRAPEZIUS", "effectivenessLevel": "HIGH" }
     ],
@@ -400,7 +400,7 @@
     "name": "Hyperextension",
     "description": "Lower back focused extension exercise.",
     "imageUrl": null,
-    "videoUrl": null,
+    "videoUrl": "https://i.pinimg.com/originals/66/a9/12/66a912ac4087665e2cbf72c22e35fdf2.gif",
     "muscleTarget": [
       { "muscle": "ERECTOR_SPINAE", "effectivenessLevel": "HIGH" },
       { "muscle": "GLUTEUS_MAXIMUS", "effectivenessLevel": "LOW" }
