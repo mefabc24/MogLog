@@ -1,13 +1,9 @@
-<<<<<<< HEAD
 # Gradle files
 .gradle/
 build/
 
-# Local configuration file (sdk path, etc)
+# Local configuration file (SDK path, API keys, etc.)
 local.properties
-
-# Log/OS Files
-*.log
 
 # Android Studio generated files and folders
 captures/
@@ -17,9 +13,15 @@ captures/
 *.apk
 output-metadata.json
 
-# IntelliJ
+# IntelliJ / Android Studio user files
 *.iml
 .idea/
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
 misc.xml
 deploymentTargetDropDown.xml
 render.experimental.xml
@@ -33,23 +35,12 @@ google-services.json
 
 # Android Profiling
 *.hprof
-=======
-*.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
->>>>>>> a0b461f (initial commit)
 
-# Documentations
+# OS files
+.DS_Store
+
+# Logs
+*.log
+
+# Documentation exports
 documentation/
