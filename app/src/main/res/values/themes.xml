@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.MogLog" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.MogLog" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/moglog_background</item>
+        <item name="android:statusBarColor">@color/moglog_background</item>
+        <item name="android:navigationBarColor">@color/moglog_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+    </style>
 </resources>
