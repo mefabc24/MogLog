@@ -22,5 +22,11 @@ data class WorkoutLog(
     @PrimaryKey val id: UUID = UUID.randomUUID(),
     val workoutPlanId: UUID,
     val workoutName: String,
-    val completedAtEpochMillis: Long = System.currentTimeMillis()
+    val completedAtEpochMillis: Long = System.currentTimeMillis(),
+    val durationSeconds: Int = 0,
+    val completedSets: Int = 0,
+    val totalSets: Int = 0,
+    val completedExercises: Int = 0,
+    val totalExercises: Int = 0,
+    val cycleIndex: Int = 1
 )
