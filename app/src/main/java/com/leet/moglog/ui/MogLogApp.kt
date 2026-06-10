@@ -901,6 +901,8 @@ private fun WorkoutsScreen(
             badge = if (state.error != null) "Error" else if (state.plan != null) "Active" else "Online"
         )
 
+        WorkoutHistoryPanel(logs = state.logs)
+
         displayWorkouts.take(6).forEachIndexed { index, workout ->
             FeatureCard(
                 title = workout.name,
@@ -909,6 +911,55 @@ private fun WorkoutsScreen(
                 footer = "${workout.durationEstimateMinutes()} min / ${workout.exercises.size} moves",
                 onClick = { selectedWorkoutIndex = index }
             )
+        }
+    }
+}
+
+@Composable
+private fun WorkoutHistoryPanel(logs: List<WorkoutLog>) {
+    DetailPanel(title = "Training Log") {
+        if (logs.isEmpty()) {
+            Text(
+                text = "No completed sessions yet. Your first logged workout will start the cycle history.",
+                color = TextMuted,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                logs.takeLast(4).asReversed().forEach { log ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = Primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = log.workoutName.uppercase(),
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black)
+                            )
+                            Text(
+                                text = log.completedAtLabel(),
+                                color = TextMuted,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Recovery target: hydrate, note load changes, and keep at least one easy day between repeated heavy patterns.",
+                    color = Accent,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black)
+                )
+            }
         }
     }
 }
@@ -1181,6 +1232,14 @@ private fun Int.toRestLabel(): String =
     } else {
         "${this}s"
     }
+
+private fun WorkoutLog.completedAtLabel(): String {
+    val formatter = java.time.format.DateTimeFormatter.ofPattern("MMM d / HH:mm")
+    return java.time.Instant
+        .ofEpochMilli(completedAtEpochMillis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .format(formatter)
+}
 
 @Composable
 private fun LibraryScreen(
