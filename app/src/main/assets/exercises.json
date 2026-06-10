@@ -4,7 +4,7 @@
     "name": "Barbell Bench Press",
     "description": "Classic compound chest exercise performed on a flat bench.",
     "imageUrl": null,
-    "videoUrl": "https://www.youtube.com/shorts/kFsNojaJA8A",
+    "videoUrl": "https://i.pinimg.com/originals/2a/b3/c0/2ab3c0c18e516abb1906a05e6fb2bfac.gif",
     "muscleTarget": [
       { "muscle": "PECTORALIS_MAJOR_STERNAL", "effectivenessLevel": "HIGH" },
       { "muscle": "PECTORALIS_MAJOR_CLAVICULAR", "effectivenessLevel": "MEDIUM" },
