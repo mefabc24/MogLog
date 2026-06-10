@@ -745,6 +745,17 @@ private data class DashboardFeature(
     val destination: Destination?
 )
 
+private enum class TrainingSection(val label: String) {
+    Plan("Plan"),
+    Log("Log")
+}
+
+private enum class ActiveTrainingSection(val label: String) {
+    Exercise("Exercise"),
+    Coach("Coach"),
+    List("List")
+}
+
 @Composable
 private fun StatCard(modifier: Modifier = Modifier, label: String, value: String) {
     Column(
@@ -783,6 +794,8 @@ private fun WorkoutsScreen(
     var workoutPaused by remember { mutableStateOf(false) }
     var workoutElapsedSeconds by remember { mutableIntStateOf(0) }
     var exerciseElapsedSeconds by remember { mutableIntStateOf(0) }
+    var trainingSection by remember { mutableStateOf(TrainingSection.Plan) }
+    var activeTrainingSection by remember { mutableStateOf(ActiveTrainingSection.Exercise) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(refreshKey) {
@@ -801,6 +814,8 @@ private fun WorkoutsScreen(
         workoutPaused = false
         workoutElapsedSeconds = 0
         exerciseElapsedSeconds = 0
+        trainingSection = TrainingSection.Plan
+        activeTrainingSection = ActiveTrainingSection.Exercise
         sessionRunKey++
     }
     val selectedWorkout = displayWorkouts.getOrNull(selectedWorkoutIndex) ?: displayWorkouts.getOrNull(nextIndex)
@@ -886,46 +901,68 @@ private fun WorkoutsScreen(
         }
 
         selectedWorkout?.let { workout ->
-            WorkoutSelectorPanel(
-                workouts = displayWorkouts,
-                selectedIndex = selectedIndex,
-                nextIndex = nextIndex,
-                exerciseRepository = services.exerciseRepository,
-                onSelect = { index ->
-                    selectedWorkoutIndex = index
-                    workoutStarted = false
-                    currentExerciseIndex = 0
-                    restRemainingSeconds = 0
-                    restTimerRunning = false
-                    workoutPaused = false
-                    workoutElapsedSeconds = 0
-                    exerciseElapsedSeconds = 0
-                    sessionRunKey++
-                }
-            )
-
             if (!workoutStarted) {
-                WorkoutStartPanel(
-                    workout = workout,
-                    selectedIndex = selectedIndex,
-                    totalWorkouts = displayWorkouts.size,
-                    completedThisCycle = completedThisCycle,
-                    isNextWorkout = isNextWorkout,
-                    exerciseRepository = services.exerciseRepository,
-                    onStart = {
-                        workoutStarted = true
-                        currentExerciseIndex = 0
-                        restRemainingSeconds = 0
-                        restTimerRunning = false
-                        workoutPaused = false
-                        workoutElapsedSeconds = 0
-                        exerciseElapsedSeconds = 0
-                        sessionRunKey++
-                    },
-                    onPreviewExercise = { exercise ->
-                        selectedExercise = exercise
-                    }
+                TrainingSectionTabs(
+                    selected = trainingSection,
+                    onSelected = { trainingSection = it }
                 )
+
+                when (trainingSection) {
+                    TrainingSection.Plan -> {
+                        WorkoutSelectorPanel(
+                            workouts = displayWorkouts,
+                            selectedIndex = selectedIndex,
+                            nextIndex = nextIndex,
+                            exerciseRepository = services.exerciseRepository,
+                            onSelect = { index ->
+                                selectedWorkoutIndex = index
+                                workoutStarted = false
+                                currentExerciseIndex = 0
+                                restRemainingSeconds = 0
+                                restTimerRunning = false
+                                workoutPaused = false
+                                workoutElapsedSeconds = 0
+                                exerciseElapsedSeconds = 0
+                                trainingSection = TrainingSection.Plan
+                                activeTrainingSection = ActiveTrainingSection.Exercise
+                                sessionRunKey++
+                            }
+                        )
+
+                        WorkoutStartPanel(
+                            workout = workout,
+                            selectedIndex = selectedIndex,
+                            totalWorkouts = displayWorkouts.size,
+                            completedThisCycle = completedThisCycle,
+                            isNextWorkout = isNextWorkout,
+                            exerciseRepository = services.exerciseRepository,
+                            onStart = {
+                                workoutStarted = true
+                                activeTrainingSection = ActiveTrainingSection.Exercise
+                                currentExerciseIndex = 0
+                                restRemainingSeconds = 0
+                                restTimerRunning = false
+                                workoutPaused = false
+                                workoutElapsedSeconds = 0
+                                exerciseElapsedSeconds = 0
+                                sessionRunKey++
+                            },
+                            onPreviewExercise = { exercise ->
+                                selectedExercise = exercise
+                            }
+                        )
+
+                        FeatureCard(
+                            title = if (state.plan != null) "Generated Protocol" else "Template Core",
+                            description = state.error ?: state.plan?.description
+                                ?: "Kotlin split calculation and template matching are wired into the native domain layer.",
+                            badge = if (state.error != null) "Error" else if (state.plan != null) "Active" else "Online"
+                        )
+                    }
+                    TrainingSection.Log -> {
+                        WorkoutHistoryPanel(logs = state.logs)
+                    }
+                }
             } else {
                 ActiveSessionPanel(
                     workout = workout,
@@ -935,6 +972,11 @@ private fun WorkoutsScreen(
                     completedExercises = completedExercises,
                     completionPercent = completionPercent,
                     isNextWorkout = isNextWorkout
+                )
+
+                ActiveTrainingSectionTabs(
+                    selected = activeTrainingSection,
+                    onSelected = { activeTrainingSection = it }
                 )
 
                 WorkoutRunControls(
@@ -952,158 +994,165 @@ private fun WorkoutsScreen(
                         restTimerRunning = false
                         workoutElapsedSeconds = 0
                         exerciseElapsedSeconds = 0
+                        activeTrainingSection = ActiveTrainingSection.Exercise
                         sessionRunKey++
                     }
                 )
 
-                FocusExercisePanel(
-                    position = currentExerciseIndex + 1,
-                    totalExercises = workout.exercises.size,
-                    workoutExercise = workout.exercises.getOrNull(currentExerciseIndex),
-                    exercise = workout.exercises.getOrNull(currentExerciseIndex)?.let { workoutExercise ->
-                        services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
-                    },
-                    completedSets = setProgress.getOrNull(currentExerciseIndex) ?: 0,
-                    targetSets = setTargets.getOrNull(currentExerciseIndex)
-                        ?: workout.exercises.getOrNull(currentExerciseIndex)?.sets
-                        ?: 0,
-                    restRemainingSeconds = restRemainingSeconds,
-                    restTimerRunning = restTimerRunning,
-                    workoutPaused = workoutPaused,
-                    onCompleteSet = {
-                        val workoutExercise = workout.exercises.getOrNull(currentExerciseIndex)
-                        if (workoutExercise != null && currentExerciseIndex in setProgress.indices) {
-                            val targetSets = setTargets.getOrNull(currentExerciseIndex) ?: workoutExercise.sets
-                            val nextProgress = (setProgress[currentExerciseIndex] + 1).coerceAtMost(targetSets)
-                            val hasMoreSets = nextProgress < targetSets
-                            val hasNextExercise = currentExerciseIndex < workout.exercises.lastIndex
-                            setProgress[currentExerciseIndex] = nextProgress
-                            restRemainingSeconds = if (hasMoreSets) {
-                                workoutExercise.restTimeSeconds ?: workoutExercise.restAfterExerciseSeconds ?: 90
-                            } else {
-                                workoutExercise.restAfterExerciseSeconds ?: workoutExercise.restTimeSeconds ?: 90
-                            }
-                            restTimerRunning = restRemainingSeconds > 0 && (hasMoreSets || hasNextExercise)
-                            if (!hasMoreSets && hasNextExercise) {
-                                currentExerciseIndex++
-                            }
-                        }
-                    },
-                    onUndoSet = {
-                        if (currentExerciseIndex in setProgress.indices) {
-                            setProgress[currentExerciseIndex] = (setProgress[currentExerciseIndex] - 1).coerceAtLeast(0)
-                        }
-                    },
-                    onAddSetTarget = {
-                        if (currentExerciseIndex in setTargetAdjustments.indices) {
-                            setTargetAdjustments[currentExerciseIndex]++
-                        }
-                    },
-                    onRemoveSetTarget = {
-                        if (currentExerciseIndex in setTargetAdjustments.indices) {
-                            val currentTarget = setTargets.getOrNull(currentExerciseIndex) ?: 1
-                            if (currentTarget > 1) {
-                                setTargetAdjustments[currentExerciseIndex]--
-                                setProgress[currentExerciseIndex] = setProgress[currentExerciseIndex]
-                                    .coerceAtMost(currentTarget - 1)
-                            }
-                        }
-                    },
-                    onPreview = { exercise ->
-                        selectedExercise = exercise
-                    },
-                    onPreviousExercise = {
-                        currentExerciseIndex = (currentExerciseIndex - 1).coerceAtLeast(0)
-                    },
-                    onNextExercise = {
-                        currentExerciseIndex = (currentExerciseIndex + 1).coerceAtMost(workout.exercises.lastIndex)
-                    },
-                    onSkipRest = {
-                        restRemainingSeconds = 0
-                        restTimerRunning = false
-                    },
-                    onStartRest = {
-                        val workoutExercise = workout.exercises.getOrNull(currentExerciseIndex)
-                        restRemainingSeconds = workoutExercise?.restTimeSeconds
-                            ?: workoutExercise?.restAfterExerciseSeconds
-                                ?: 90
-                        restTimerRunning = restRemainingSeconds > 0
-                    },
-                    onAddRest = {
-                        restRemainingSeconds += 30
-                        restTimerRunning = true
-                    },
-                    onToggleRest = {
-                        restTimerRunning = restRemainingSeconds > 0 && !restTimerRunning
-                    }
-                )
-
-                QuickCoachPanel(
-                    services = services,
-                    workout = workout,
-                    exerciseRepository = services.exerciseRepository,
-                    completedExercises = completedSets,
-                    totalExercises = totalSets
-                )
-
-                SessionPrepPanel(workout = workout)
-
-                workout.exercises.forEachIndexed { index, workoutExercise ->
-                    val exercise = services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
-                    AssignedExerciseCard(
-                        position = index + 1,
-                        workoutExercise = workoutExercise,
-                        exercise = exercise,
-                        completedSets = setProgress.getOrNull(index) ?: 0,
-                        targetSets = setTargets.getOrNull(index) ?: workoutExercise.sets,
-                        isFocused = index == currentExerciseIndex,
-                        onSelect = {
-                            currentExerciseIndex = index
-                        },
-                        onCompleteSet = {
-                            if (index in setProgress.indices) {
-                                val targetSets = setTargets.getOrNull(index) ?: workoutExercise.sets
-                                val nextProgress = (setProgress[index] + 1).coerceAtMost(targetSets)
-                                val hasMoreSets = nextProgress < targetSets
-                                val hasNextExercise = index < workout.exercises.lastIndex
-                                setProgress[index] = nextProgress
-                                currentExerciseIndex = index
-                                restRemainingSeconds = if (hasMoreSets) {
-                                    workoutExercise.restTimeSeconds ?: workoutExercise.restAfterExerciseSeconds ?: 90
-                                } else {
-                                    workoutExercise.restAfterExerciseSeconds ?: workoutExercise.restTimeSeconds ?: 90
+                when (activeTrainingSection) {
+                    ActiveTrainingSection.Exercise -> {
+                        FocusExercisePanel(
+                            position = currentExerciseIndex + 1,
+                            totalExercises = workout.exercises.size,
+                            workoutExercise = workout.exercises.getOrNull(currentExerciseIndex),
+                            exercise = workout.exercises.getOrNull(currentExerciseIndex)?.let { workoutExercise ->
+                                services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
+                            },
+                            completedSets = setProgress.getOrNull(currentExerciseIndex) ?: 0,
+                            targetSets = setTargets.getOrNull(currentExerciseIndex)
+                                ?: workout.exercises.getOrNull(currentExerciseIndex)?.sets
+                                ?: 0,
+                            restRemainingSeconds = restRemainingSeconds,
+                            restTimerRunning = restTimerRunning,
+                            workoutPaused = workoutPaused,
+                            onCompleteSet = {
+                                val workoutExercise = workout.exercises.getOrNull(currentExerciseIndex)
+                                if (workoutExercise != null && currentExerciseIndex in setProgress.indices) {
+                                    val targetSets = setTargets.getOrNull(currentExerciseIndex) ?: workoutExercise.sets
+                                    val nextProgress = (setProgress[currentExerciseIndex] + 1).coerceAtMost(targetSets)
+                                    val hasMoreSets = nextProgress < targetSets
+                                    val hasNextExercise = currentExerciseIndex < workout.exercises.lastIndex
+                                    setProgress[currentExerciseIndex] = nextProgress
+                                    restRemainingSeconds = if (hasMoreSets) {
+                                        workoutExercise.restTimeSeconds ?: workoutExercise.restAfterExerciseSeconds ?: 90
+                                    } else {
+                                        workoutExercise.restAfterExerciseSeconds ?: workoutExercise.restTimeSeconds ?: 90
+                                    }
+                                    restTimerRunning = restRemainingSeconds > 0 && (hasMoreSets || hasNextExercise)
+                                    if (!hasMoreSets && hasNextExercise) {
+                                        currentExerciseIndex++
+                                    }
                                 }
-                                restTimerRunning = restRemainingSeconds > 0 && (hasMoreSets || hasNextExercise)
-                                if (!hasMoreSets && hasNextExercise) {
-                                    currentExerciseIndex = index + 1
+                            },
+                            onUndoSet = {
+                                if (currentExerciseIndex in setProgress.indices) {
+                                    setProgress[currentExerciseIndex] = (setProgress[currentExerciseIndex] - 1).coerceAtLeast(0)
                                 }
-                            }
-                        },
-                        onUndoSet = {
-                            if (index in setProgress.indices) {
-                                setProgress[index] = (setProgress[index] - 1).coerceAtLeast(0)
-                            }
-                        },
-                        onAddSetTarget = {
-                            if (index in setTargetAdjustments.indices) {
-                                setTargetAdjustments[index]++
-                            }
-                        },
-                        onRemoveSetTarget = {
-                            if (index in setTargetAdjustments.indices) {
-                                val currentTarget = setTargets.getOrNull(index) ?: 1
-                                if (currentTarget > 1) {
-                                    setTargetAdjustments[index]--
-                                    setProgress[index] = setProgress[index].coerceAtMost(currentTarget - 1)
+                            },
+                            onAddSetTarget = {
+                                if (currentExerciseIndex in setTargetAdjustments.indices) {
+                                    setTargetAdjustments[currentExerciseIndex]++
                                 }
-                            }
-                        },
-                        onPreview = {
-                            if (exercise != null) {
+                            },
+                            onRemoveSetTarget = {
+                                if (currentExerciseIndex in setTargetAdjustments.indices) {
+                                    val currentTarget = setTargets.getOrNull(currentExerciseIndex) ?: 1
+                                    if (currentTarget > 1) {
+                                        setTargetAdjustments[currentExerciseIndex]--
+                                        setProgress[currentExerciseIndex] = setProgress[currentExerciseIndex]
+                                            .coerceAtMost(currentTarget - 1)
+                                    }
+                                }
+                            },
+                            onPreview = { exercise ->
                                 selectedExercise = exercise
+                            },
+                            onPreviousExercise = {
+                                currentExerciseIndex = (currentExerciseIndex - 1).coerceAtLeast(0)
+                            },
+                            onNextExercise = {
+                                currentExerciseIndex = (currentExerciseIndex + 1).coerceAtMost(workout.exercises.lastIndex)
+                            },
+                            onSkipRest = {
+                                restRemainingSeconds = 0
+                                restTimerRunning = false
+                            },
+                            onStartRest = {
+                                val workoutExercise = workout.exercises.getOrNull(currentExerciseIndex)
+                                restRemainingSeconds = workoutExercise?.restTimeSeconds
+                                    ?: workoutExercise?.restAfterExerciseSeconds
+                                        ?: 90
+                                restTimerRunning = restRemainingSeconds > 0
+                            },
+                            onAddRest = {
+                                restRemainingSeconds += 30
+                                restTimerRunning = true
+                            },
+                            onToggleRest = {
+                                restTimerRunning = restRemainingSeconds > 0 && !restTimerRunning
                             }
+                        )
+                    }
+                    ActiveTrainingSection.Coach -> {
+                        QuickCoachPanel(
+                            services = services,
+                            workout = workout,
+                            exerciseRepository = services.exerciseRepository,
+                            completedExercises = completedSets,
+                            totalExercises = totalSets
+                        )
+                        SessionPrepPanel(workout = workout)
+                    }
+                    ActiveTrainingSection.List -> {
+                        workout.exercises.forEachIndexed { index, workoutExercise ->
+                            val exercise = services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
+                            AssignedExerciseCard(
+                                position = index + 1,
+                                workoutExercise = workoutExercise,
+                                exercise = exercise,
+                                completedSets = setProgress.getOrNull(index) ?: 0,
+                                targetSets = setTargets.getOrNull(index) ?: workoutExercise.sets,
+                                isFocused = index == currentExerciseIndex,
+                                onSelect = {
+                                    currentExerciseIndex = index
+                                    activeTrainingSection = ActiveTrainingSection.Exercise
+                                },
+                                onCompleteSet = {
+                                    if (index in setProgress.indices) {
+                                        val targetSets = setTargets.getOrNull(index) ?: workoutExercise.sets
+                                        val nextProgress = (setProgress[index] + 1).coerceAtMost(targetSets)
+                                        val hasMoreSets = nextProgress < targetSets
+                                        val hasNextExercise = index < workout.exercises.lastIndex
+                                        setProgress[index] = nextProgress
+                                        currentExerciseIndex = index
+                                        restRemainingSeconds = if (hasMoreSets) {
+                                            workoutExercise.restTimeSeconds ?: workoutExercise.restAfterExerciseSeconds ?: 90
+                                        } else {
+                                            workoutExercise.restAfterExerciseSeconds ?: workoutExercise.restTimeSeconds ?: 90
+                                        }
+                                        restTimerRunning = restRemainingSeconds > 0 && (hasMoreSets || hasNextExercise)
+                                        if (!hasMoreSets && hasNextExercise) {
+                                            currentExerciseIndex = index + 1
+                                        }
+                                    }
+                                },
+                                onUndoSet = {
+                                    if (index in setProgress.indices) {
+                                        setProgress[index] = (setProgress[index] - 1).coerceAtLeast(0)
+                                    }
+                                },
+                                onAddSetTarget = {
+                                    if (index in setTargetAdjustments.indices) {
+                                        setTargetAdjustments[index]++
+                                    }
+                                },
+                                onRemoveSetTarget = {
+                                    if (index in setTargetAdjustments.indices) {
+                                        val currentTarget = setTargets.getOrNull(index) ?: 1
+                                        if (currentTarget > 1) {
+                                            setTargetAdjustments[index]--
+                                            setProgress[index] = setProgress[index].coerceAtMost(currentTarget - 1)
+                                        }
+                                    }
+                                },
+                                onPreview = {
+                                    if (exercise != null) {
+                                        selectedExercise = exercise
+                                    }
+                                }
+                            )
                         }
-                    )
+                    }
                 }
 
                 AnimatedVisibility(canLogSelectedSession) {
@@ -1132,6 +1181,8 @@ private fun WorkoutsScreen(
                                 workoutPaused = false
                                 workoutElapsedSeconds = 0
                                 exerciseElapsedSeconds = 0
+                                trainingSection = TrainingSection.Log
+                                activeTrainingSection = ActiveTrainingSection.Exercise
                                 sessionRunKey++
                                 onChanged()
                             }
@@ -1148,16 +1199,79 @@ private fun WorkoutsScreen(
                 }
             }
         }
+    }
+}
 
-        FeatureCard(
-            title = if (state.plan != null) "Generated Protocol" else "Template Core",
-            description = state.error ?: state.plan?.description
-                ?: "Kotlin split calculation and template matching are wired into the native domain layer.",
-            badge = if (state.error != null) "Error" else if (state.plan != null) "Active" else "Online"
+@Composable
+private fun TrainingSectionTabs(
+    selected: TrainingSection,
+    onSelected: (TrainingSection) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(Surface)
+            .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        TrainingSection.entries.forEach { section ->
+            SectionTabButton(
+                modifier = Modifier.weight(1f),
+                label = section.label,
+                selected = section == selected,
+                onClick = { onSelected(section) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveTrainingSectionTabs(
+    selected: ActiveTrainingSection,
+    onSelected: (ActiveTrainingSection) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(Surface)
+            .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        ActiveTrainingSection.entries.forEach { section ->
+            SectionTabButton(
+                modifier = Modifier.weight(1f),
+                label = section.label,
+                selected = section == selected,
+                onClick = { onSelected(section) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTabButton(
+    modifier: Modifier = Modifier,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    TextButton(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(if (selected) Primary else Color.Transparent),
+        colors = ButtonDefaults.textButtonColors(contentColor = if (selected) Color.White else TextMuted),
+        onClick = onClick
+    ) {
+        Text(
+            text = label.uppercase(),
+            maxLines = 1,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
         )
-
-        WorkoutHistoryPanel(logs = state.logs)
-
     }
 }
 
