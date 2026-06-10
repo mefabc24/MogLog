@@ -4,7 +4,11 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.widget.ImageView
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -127,7 +131,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.time.DayOfWeek
+import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.math.ceil
 
@@ -1075,8 +1082,52 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
     val youtubeVideoId = remember(normalizedVideoUrl) { normalizedVideoUrl?.toYouTubeVideoId() }
     val youtubeWatchUrl = remember(youtubeVideoId) { youtubeVideoId?.let { "https://www.youtube.com/watch?v=$it" } }
     val isGif = remember(normalizedVideoUrl) { normalizedVideoUrl?.isGifUrl() == true }
+    val gifClient = remember { OkHttpClient() }
     var playbackError by remember(normalizedVideoUrl) { mutableStateOf<String?>(null) }
+    var gifDrawable by remember(normalizedVideoUrl) { mutableStateOf<Drawable?>(null) }
     val playerHeight = if (youtubeVideoId != null || isGif) 360.dp else 236.dp
+
+    LaunchedEffect(normalizedVideoUrl, isGif) {
+        if (!isGif || normalizedVideoUrl == null) {
+            gifDrawable = null
+            return@LaunchedEffect
+        }
+
+        playbackError = null
+        gifDrawable = null
+
+        val gifResult = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder()
+                    .url(normalizedVideoUrl)
+                    .header("User-Agent", "Mozilla/5.0 (Android) MogLog/1.0")
+                    .build()
+
+                gifClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        error("GIF request failed (${response.code})")
+                    }
+
+                    ImageDecoder.decodeDrawable(
+                        ImageDecoder.createSource(ByteBuffer.wrap(response.body.bytes()))
+                    ).apply {
+                        if (this is AnimatedImageDrawable) {
+                            repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                        }
+                    }
+                }
+            }
+        }
+
+        gifResult
+            .onSuccess { drawable ->
+                gifDrawable = drawable
+                (drawable as? AnimatedImageDrawable)?.start()
+            }
+            .onFailure { error ->
+                playbackError = error.localizedMessage ?: "This GIF could not be loaded in-app."
+            }
+    }
 
     Box(
         modifier = Modifier
@@ -1100,48 +1151,53 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
                 )
             }
         } else if (isGif) {
-            val imageHtml = remember(normalizedVideoUrl) {
-                buildGifEmbedHtml(normalizedVideoUrl)
-            }
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
-                    WebView(context).apply {
+                    ImageView(context).apply {
                         setBackgroundColor(android.graphics.Color.BLACK)
-                        webViewClient = WebViewClient()
-                        settings.loadsImagesAutomatically = true
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        loadDataWithBaseURL(
-                            normalizedVideoUrl,
-                            imageHtml,
-                            "text/html",
-                            "UTF-8",
-                            null
-                        )
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        adjustViewBounds = false
                     }
                 },
-                update = { webView ->
-                    val currentUrl = webView.tag as? String
-                    if (currentUrl != normalizedVideoUrl) {
-                        webView.tag = normalizedVideoUrl
-                        webView.loadDataWithBaseURL(
-                            normalizedVideoUrl,
-                            imageHtml,
-                            "text/html",
-                            "UTF-8",
-                            null
-                        )
-                    }
+                update = { imageView ->
+                    imageView.setImageDrawable(gifDrawable)
                 },
-                onRelease = { webView ->
-                    webView.apply {
-                        stopLoading()
-                        loadUrl("about:blank")
-                        clearHistory()
-                        destroy()
-                    }
+                onRelease = { imageView ->
+                    (imageView.drawable as? AnimatedImageDrawable)?.stop()
+                    imageView.setImageDrawable(null)
                 }
             )
+            if (gifDrawable == null && playbackError == null) {
+                CircularProgressIndicator(
+                    color = Primary,
+                    strokeWidth = 2.dp
+                )
+            }
+            playbackError?.let { errorText ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = errorText,
+                        color = Danger,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    TextButton(
+                        modifier = Modifier.background(Color(0xCC090909), RoundedCornerShape(2.dp)),
+                        colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
+                        onClick = {
+                            openExternalVideo(context, normalizedVideoUrl)
+                        }
+                    ) {
+                        Text(
+                            text = "Open externally",
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -1298,36 +1354,6 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
             }
         }
     }
-}
-
-private fun buildGifEmbedHtml(gifUrl: String): String {
-    return """
-    <!doctype html>
-    <html>
-        <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <style>
-                html, body {
-                    margin: 0;
-                    width: 100%;
-                    height: 100%;
-                    overflow: hidden;
-                    background: #000000;
-                }
-                img {
-                    display: block;
-                    width: 100%;
-                    height: 100%;
-                    object-fit: contain;
-                    background: #000000;
-                }
-            </style>
-        </head>
-        <body>
-            <img src="$gifUrl" alt="Exercise demonstration">
-        </body>
-    </html>
-    """.trimIndent()
 }
 
 private fun buildYouTubeEmbedHtml(videoId: String): String {
