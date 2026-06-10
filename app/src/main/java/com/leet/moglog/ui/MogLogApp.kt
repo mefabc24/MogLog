@@ -777,6 +777,9 @@ private fun WorkoutsScreen(
     var selectedExercise by remember { mutableStateOf<Exercise?>(null) }
     var workoutStarted by remember { mutableStateOf(false) }
     var sessionRunKey by remember { mutableIntStateOf(0) }
+    var currentExerciseIndex by remember { mutableIntStateOf(0) }
+    var restRemainingSeconds by remember { mutableIntStateOf(0) }
+    var restTimerRunning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(refreshKey) {
@@ -789,22 +792,42 @@ private fun WorkoutsScreen(
     LaunchedEffect(displayWorkouts.size, nextIndex, state.plan?.id) {
         selectedWorkoutIndex = nextIndex
         workoutStarted = false
+        currentExerciseIndex = 0
+        restRemainingSeconds = 0
+        restTimerRunning = false
         sessionRunKey++
     }
     val selectedWorkout = displayWorkouts.getOrNull(selectedWorkoutIndex) ?: displayWorkouts.getOrNull(nextIndex)
     val selectedIndex = displayWorkouts.indexOf(selectedWorkout).takeIf { it >= 0 } ?: nextIndex
     val isNextWorkout = selectedIndex == nextIndex
     val completedThisCycle = if (displayWorkouts.isEmpty()) 0 else state.logs.size % displayWorkouts.size
-    val exerciseCompletion = remember(selectedWorkout?.id, sessionRunKey, refreshKey) {
-        mutableStateListOf<Boolean>().apply {
+    val setProgress = remember(selectedWorkout?.id, sessionRunKey, refreshKey) {
+        mutableStateListOf<Int>().apply {
             repeat(selectedWorkout?.exercises?.size ?: 0) {
-                add(false)
+                add(0)
             }
         }
     }
-    val completedExercises = exerciseCompletion.count { it }
-    val completionPercent = if (exerciseCompletion.isEmpty()) 0 else (completedExercises * 100) / exerciseCompletion.size
+    val completedSets = setProgress.withIndex().sumOf { (index, progress) ->
+        progress.coerceAtMost(selectedWorkout?.exercises?.getOrNull(index)?.sets ?: 0)
+    }
+    val totalSets = selectedWorkout?.totalWorkingSets() ?: 0
+    val completedExercises = setProgress.withIndex().count { (index, progress) ->
+        val assignedSets = selectedWorkout?.exercises?.getOrNull(index)?.sets ?: 0
+        assignedSets > 0 && progress >= assignedSets
+    }
+    val completionPercent = if (totalSets == 0) 0 else (completedSets * 100) / totalSets
     val canLogSelectedSession = state.plan != null && selectedWorkout != null
+
+    LaunchedEffect(restTimerRunning, restRemainingSeconds) {
+        if (restTimerRunning && restRemainingSeconds > 0) {
+            delay(1000)
+            restRemainingSeconds = (restRemainingSeconds - 1).coerceAtLeast(0)
+            if (restRemainingSeconds <= 1) {
+                restTimerRunning = false
+            }
+        }
+    }
 
     selectedExercise?.let { exercise ->
         ExerciseDetailScreen(
@@ -837,6 +860,9 @@ private fun WorkoutsScreen(
                 onSelect = { index ->
                     selectedWorkoutIndex = index
                     workoutStarted = false
+                    currentExerciseIndex = 0
+                    restRemainingSeconds = 0
+                    restTimerRunning = false
                     sessionRunKey++
                 }
             )
@@ -851,6 +877,9 @@ private fun WorkoutsScreen(
                     exerciseRepository = services.exerciseRepository,
                     onStart = {
                         workoutStarted = true
+                        currentExerciseIndex = 0
+                        restRemainingSeconds = 0
+                        restTimerRunning = false
                         sessionRunKey++
                     },
                     onPreviewExercise = { exercise ->
@@ -868,15 +897,70 @@ private fun WorkoutsScreen(
                     isNextWorkout = isNextWorkout
                 )
 
-                SessionPrepPanel(workout = workout)
+                FocusExercisePanel(
+                    position = currentExerciseIndex + 1,
+                    totalExercises = workout.exercises.size,
+                    workoutExercise = workout.exercises.getOrNull(currentExerciseIndex),
+                    exercise = workout.exercises.getOrNull(currentExerciseIndex)?.let { workoutExercise ->
+                        services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
+                    },
+                    completedSets = setProgress.getOrNull(currentExerciseIndex) ?: 0,
+                    restRemainingSeconds = restRemainingSeconds,
+                    restTimerRunning = restTimerRunning,
+                    onCompleteSet = {
+                        val workoutExercise = workout.exercises.getOrNull(currentExerciseIndex)
+                        if (workoutExercise != null && currentExerciseIndex in setProgress.indices) {
+                            val nextProgress = (setProgress[currentExerciseIndex] + 1).coerceAtMost(workoutExercise.sets)
+                            val hasMoreSets = nextProgress < workoutExercise.sets
+                            val hasNextExercise = currentExerciseIndex < workout.exercises.lastIndex
+                            setProgress[currentExerciseIndex] = nextProgress
+                            restRemainingSeconds = if (hasMoreSets) {
+                                workoutExercise.restTimeSeconds ?: workoutExercise.restAfterExerciseSeconds ?: 90
+                            } else {
+                                workoutExercise.restAfterExerciseSeconds ?: workoutExercise.restTimeSeconds ?: 90
+                            }
+                            restTimerRunning = restRemainingSeconds > 0 && (hasMoreSets || hasNextExercise)
+                            if (!hasMoreSets && hasNextExercise) {
+                                currentExerciseIndex++
+                            }
+                        }
+                    },
+                    onUndoSet = {
+                        if (currentExerciseIndex in setProgress.indices) {
+                            setProgress[currentExerciseIndex] = (setProgress[currentExerciseIndex] - 1).coerceAtLeast(0)
+                        }
+                    },
+                    onPreview = { exercise ->
+                        selectedExercise = exercise
+                    },
+                    onPreviousExercise = {
+                        currentExerciseIndex = (currentExerciseIndex - 1).coerceAtLeast(0)
+                    },
+                    onNextExercise = {
+                        currentExerciseIndex = (currentExerciseIndex + 1).coerceAtMost(workout.exercises.lastIndex)
+                    },
+                    onSkipRest = {
+                        restRemainingSeconds = 0
+                        restTimerRunning = false
+                    },
+                    onAddRest = {
+                        restRemainingSeconds += 30
+                        restTimerRunning = true
+                    },
+                    onToggleRest = {
+                        restTimerRunning = restRemainingSeconds > 0 && !restTimerRunning
+                    }
+                )
 
                 QuickCoachPanel(
                     services = services,
                     workout = workout,
                     exerciseRepository = services.exerciseRepository,
-                    completedExercises = completedExercises,
-                    totalExercises = workout.exercises.size
+                    completedExercises = completedSets,
+                    totalExercises = totalSets
                 )
+
+                SessionPrepPanel(workout = workout)
 
                 workout.exercises.forEachIndexed { index, workoutExercise ->
                     val exercise = services.exerciseRepository.getExerciseById(workoutExercise.exerciseId)
@@ -884,10 +968,32 @@ private fun WorkoutsScreen(
                         position = index + 1,
                         workoutExercise = workoutExercise,
                         exercise = exercise,
-                        isComplete = exerciseCompletion.getOrNull(index) == true,
-                        onToggleComplete = {
-                            if (index in exerciseCompletion.indices) {
-                                exerciseCompletion[index] = !exerciseCompletion[index]
+                        completedSets = setProgress.getOrNull(index) ?: 0,
+                        isFocused = index == currentExerciseIndex,
+                        onSelect = {
+                            currentExerciseIndex = index
+                        },
+                        onCompleteSet = {
+                            if (index in setProgress.indices) {
+                                val nextProgress = (setProgress[index] + 1).coerceAtMost(workoutExercise.sets)
+                                val hasMoreSets = nextProgress < workoutExercise.sets
+                                val hasNextExercise = index < workout.exercises.lastIndex
+                                setProgress[index] = nextProgress
+                                currentExerciseIndex = index
+                                restRemainingSeconds = if (hasMoreSets) {
+                                    workoutExercise.restTimeSeconds ?: workoutExercise.restAfterExerciseSeconds ?: 90
+                                } else {
+                                    workoutExercise.restAfterExerciseSeconds ?: workoutExercise.restTimeSeconds ?: 90
+                                }
+                                restTimerRunning = restRemainingSeconds > 0 && (hasMoreSets || hasNextExercise)
+                                if (!hasMoreSets && hasNextExercise) {
+                                    currentExerciseIndex = index + 1
+                                }
+                            }
+                        },
+                        onUndoSet = {
+                            if (index in setProgress.indices) {
+                                setProgress[index] = (setProgress[index] - 1).coerceAtLeast(0)
                             }
                         },
                         onPreview = {
@@ -902,7 +1008,7 @@ private fun WorkoutsScreen(
                     PrimaryButton(
                         text = when {
                             isLoading -> "Logging..."
-                            exerciseCompletion.isNotEmpty() && completedExercises == exerciseCompletion.size -> "Finish Workout"
+                            totalSets > 0 && completedSets >= totalSets -> "Finish Workout"
                             else -> "Finish Workout Anyway"
                         },
                         enabled = !isLoading
@@ -1100,6 +1206,245 @@ private fun WorkoutStartPanel(
 }
 
 @Composable
+private fun FocusExercisePanel(
+    position: Int,
+    totalExercises: Int,
+    workoutExercise: com.leet.moglog.workout.WorkoutExercise?,
+    exercise: Exercise?,
+    completedSets: Int,
+    restRemainingSeconds: Int,
+    restTimerRunning: Boolean,
+    onCompleteSet: () -> Unit,
+    onUndoSet: () -> Unit,
+    onPreview: (Exercise) -> Unit,
+    onPreviousExercise: () -> Unit,
+    onNextExercise: () -> Unit,
+    onSkipRest: () -> Unit,
+    onAddRest: () -> Unit,
+    onToggleRest: () -> Unit
+) {
+    if (workoutExercise == null) return
+
+    val assignedSets = workoutExercise.sets
+    val setLabel = "${completedSets.coerceAtMost(assignedSets)}/$assignedSets sets"
+    val canCompleteSet = completedSets < assignedSets
+
+    DetailPanel(title = "Now Training") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = exercise?.name?.uppercase() ?: workoutExercise.exerciseId.uppercase(),
+                        color = TextPrimary,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black)
+                    )
+                    Text(
+                        text = "Exercise $position of $totalExercises / $setLabel / ${workoutExercise.reps} reps",
+                        color = Accent,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black)
+                    )
+                }
+                Badge(text = if (canCompleteSet) "Live" else "Done")
+            }
+
+            exercise?.description?.let { description ->
+                Text(
+                    text = description,
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactMetric(
+                    modifier = Modifier.weight(1f),
+                    label = "Work",
+                    value = workoutExercise.repScheme
+                )
+                CompactMetric(
+                    modifier = Modifier.weight(1f),
+                    label = "Rest",
+                    value = workoutExercise.restLabel()
+                )
+            }
+
+            RestTimerControls(
+                remainingSeconds = restRemainingSeconds,
+                isRunning = restTimerRunning,
+                onToggle = onToggleRest,
+                onAddRest = onAddRest,
+                onSkipRest = onSkipRest
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (canCompleteSet) Primary else PrimarySoft),
+                    enabled = canCompleteSet,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = Color.White,
+                        disabledContentColor = TextMuted
+                    ),
+                    onClick = onCompleteSet
+                ) {
+                    Text(
+                        text = if (canCompleteSet) "Complete Set" else "All Sets Done",
+                        fontWeight = FontWeight.Black
+                    )
+                }
+                TextButton(
+                    modifier = Modifier
+                        .width(74.dp)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Surface),
+                    enabled = completedSets > 0,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = TextPrimary,
+                        disabledContentColor = TextMuted
+                    ),
+                    onClick = onUndoSet
+                ) {
+                    Text("Undo", fontWeight = FontWeight.Black)
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Surface),
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
+                    onClick = onPreviousExercise
+                ) {
+                    Text("Previous", fontWeight = FontWeight.Black)
+                }
+                TextButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Surface),
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
+                    onClick = onNextExercise
+                ) {
+                    Text("Next", fontWeight = FontWeight.Black)
+                }
+                TextButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Primary),
+                    enabled = exercise != null,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = Color.White,
+                        disabledContentColor = TextMuted
+                    ),
+                    onClick = {
+                        exercise?.let(onPreview)
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = "Tutorial",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Video",
+                        modifier = Modifier.padding(start = 6.dp),
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestTimerControls(
+    remainingSeconds: Int,
+    isRunning: Boolean,
+    onToggle: () -> Unit,
+    onAddRest: () -> Unit,
+    onSkipRest: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color(0x73101010))
+            .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "REST TIMER",
+                    color = TextMuted,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
+                )
+                Text(
+                    text = remainingSeconds.toTimerLabel(),
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black)
+                )
+            }
+            Badge(text = if (isRunning) "Running" else if (remainingSeconds > 0) "Paused" else "Ready")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Surface),
+                enabled = remainingSeconds > 0,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = TextPrimary,
+                    disabledContentColor = TextMuted
+                ),
+                onClick = onToggle
+            ) {
+                Text(if (isRunning) "Pause" else "Start", fontWeight = FontWeight.Black)
+            }
+            TextButton(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Surface),
+                colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
+                onClick = onAddRest
+            ) {
+                Text("+30s", fontWeight = FontWeight.Black)
+            }
+            TextButton(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Surface),
+                enabled = remainingSeconds > 0,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = TextPrimary,
+                    disabledContentColor = TextMuted
+                ),
+                onClick = onSkipRest
+            ) {
+                Text("Skip", fontWeight = FontWeight.Black)
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickCoachPanel(
     services: MogLogServices,
     workout: Workout,
@@ -1269,7 +1614,7 @@ private fun Workout.quickCoachPrompt(
     return """
         The user is mid-workout in MogLog.
         Current session: $name.
-        Progress: $completedExercises of $totalExercises exercises checked off.
+        Completed work: $completedExercises of $totalExercises working sets.
         Assigned work: $assignedExercises.
         Answer the user's in-session fitness question with practical, concise advice. If they mention sharp pain, injury, dizziness, or numbness, tell them to stop the set and seek qualified help.
         User question: $question
@@ -1359,7 +1704,7 @@ private fun ActiveSessionPanel(
             Badge(text = "D${selectedIndex + 1}")
         }
         Text(
-            "$completedThisCycle/$totalWorkouts complete this cycle / $completedExercises/${workout.exercises.size} moves checked / $completionPercent%",
+            "$completedThisCycle/$totalWorkouts complete this cycle / $completedExercises/${workout.exercises.size} moves done / $completionPercent%",
             color = Color.White,
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
         )
@@ -1403,23 +1748,34 @@ private fun AssignedExerciseCard(
     position: Int,
     workoutExercise: com.leet.moglog.workout.WorkoutExercise,
     exercise: Exercise?,
-    isComplete: Boolean,
-    onToggleComplete: () -> Unit,
+    completedSets: Int,
+    isFocused: Boolean,
+    onSelect: () -> Unit,
+    onCompleteSet: () -> Unit,
+    onUndoSet: () -> Unit,
     onPreview: () -> Unit
 ) {
+    val isComplete = completedSets >= workoutExercise.sets
+    val progressLabel = "${completedSets.coerceAtMost(workoutExercise.sets)}/${workoutExercise.sets}"
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onSelect)
             .clip(RoundedCornerShape(2.dp))
             .background(
                 Brush.linearGradient(
                     listOf(
-                        if (isComplete) PrimarySoft.copy(alpha = 0.78f) else SurfaceSoft.copy(alpha = 0.62f),
+                        when {
+                            isFocused -> PrimarySoft.copy(alpha = 0.9f)
+                            isComplete -> PrimarySoft.copy(alpha = 0.62f)
+                            else -> SurfaceSoft.copy(alpha = 0.62f)
+                        },
                         Surface.copy(alpha = 0.42f)
                     )
                 )
             )
-            .border(BorderStroke(1.dp, if (isComplete) Primary else Border), RoundedCornerShape(2.dp))
+            .border(BorderStroke(1.dp, if (isFocused || isComplete) Primary else Border), RoundedCornerShape(2.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1450,7 +1806,7 @@ private fun AssignedExerciseCard(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            Badge(text = if (exercise?.videoUrl.isNullOrBlank()) workoutExercise.repScheme else "Video")
+            Badge(text = if (isFocused) "Now" else if (isComplete) "Done" else "$progressLabel sets")
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1506,20 +1862,39 @@ private fun AssignedExerciseCard(
                     .weight(1f)
                     .height(44.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(if (isComplete) PrimarySoft else Surface),
-                colors = ButtonDefaults.textButtonColors(contentColor = if (isComplete) Accent else TextPrimary),
-                onClick = onToggleComplete
+                    .background(if (isComplete) PrimarySoft else Primary),
+                enabled = !isComplete,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = Color.White,
+                    disabledContentColor = Accent
+                ),
+                onClick = onCompleteSet
             ) {
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "Toggle complete",
+                    contentDescription = "Complete set",
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = if (isComplete) "Done" else "Check",
+                    text = if (isComplete) "Done" else "Set",
                     modifier = Modifier.padding(start = 8.dp),
                     fontWeight = FontWeight.Black
                 )
+            }
+            TextButton(
+                modifier = Modifier
+                    .width(58.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Surface),
+                enabled = completedSets > 0,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = TextPrimary,
+                    disabledContentColor = TextMuted
+                ),
+                onClick = onUndoSet
+            ) {
+                Text("Undo", fontWeight = FontWeight.Black)
             }
         }
     }
@@ -1593,6 +1968,13 @@ private fun Int.toRestLabel(): String =
     } else {
         "${this}s"
     }
+
+private fun Int.toTimerLabel(): String {
+    val safeSeconds = coerceAtLeast(0)
+    val minutes = safeSeconds / 60
+    val seconds = safeSeconds % 60
+    return "${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+}
 
 private fun WorkoutLog.completedAtLabel(): String {
     val formatter = java.time.format.DateTimeFormatter.ofPattern("MMM d / HH:mm")
