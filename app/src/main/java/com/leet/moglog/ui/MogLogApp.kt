@@ -1,11 +1,10 @@
 package com.leet.moglog.ui
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -82,6 +81,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import androidx.room.Room
 import com.leet.moglog.chat.AiChatRepository.Companion.ROLE_ASSISTANT
 import com.leet.moglog.chat.AiChatRepository.Companion.ROLE_USER
@@ -1043,6 +1047,11 @@ private fun ExerciseDetailScreen(
 
 @Composable
 private fun ExerciseVideoPlayer(videoUrl: String?) {
+    val context = LocalContext.current
+    val normalizedVideoUrl = remember(videoUrl) { videoUrl?.trim()?.takeIf { it.isNotEmpty() } }
+    val youtubeWatchUrl = remember(normalizedVideoUrl) { normalizedVideoUrl?.toYouTubeWatchUrl() }
+    var playbackError by remember(normalizedVideoUrl) { mutableStateOf<String?>(null) }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1052,7 +1061,7 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
             .border(BorderStroke(1.dp, Border), RoundedCornerShape(2.dp)),
         contentAlignment = Alignment.Center
     ) {
-        if (videoUrl.isNullOrBlank()) {
+        if (normalizedVideoUrl == null) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1064,56 +1073,75 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
+        } else if (youtubeWatchUrl != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Badge(text = "YouTube")
+                Text(
+                    text = "YouTube playback is opened with the YouTube app or your browser. Embedded playback in Android WebView was causing black-screen failures.",
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 4
+                )
+                TextButton(
+                    modifier = Modifier.padding(top = 10.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
+                    onClick = {
+                        openExternalVideo(context, youtubeWatchUrl)
+                    }
+                ) {
+                    Text(
+                        text = "Open video",
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
         } else {
-            val videoHtml = remember(videoUrl) {
-                buildExerciseVideoHtml(videoUrl)
-            }
-            val baseUrl = remember(videoUrl) {
-                if (videoUrl.toYouTubeEmbedUrl() != null) "https://www.youtube.com" else videoUrl
-            }
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
-                    WebView(context).apply {
+                    PlayerView(context).apply {
                         setBackgroundColor(android.graphics.Color.BLACK)
-                        webChromeClient = WebChromeClient()
-                        webViewClient = WebViewClient()
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        settings.loadsImagesAutomatically = true
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        tag = videoUrl
-                        loadDataWithBaseURL(
-                            baseUrl,
-                            videoHtml,
-                            "text/html",
-                            "UTF-8",
-                            null
-                        )
+                        useController = true
+                        player = ExoPlayer.Builder(context).build().apply {
+                            repeatMode = Player.REPEAT_MODE_ONE
+                            playWhenReady = true
+                            addListener(object : Player.Listener {
+                                override fun onPlaybackStateChanged(playbackState: Int) {
+                                    if (playbackState == Player.STATE_READY) {
+                                        playbackError = null
+                                    }
+                                }
+
+                                override fun onPlayerError(error: PlaybackException) {
+                                    playbackError = error.localizedMessage ?: "This link could not be played in-app."
+                                }
+                            })
+                            setMediaItem(MediaItem.fromUri(normalizedVideoUrl))
+                            prepare()
+                        }
                     }
                 },
-                update = { webView ->
-                    if (webView.tag != videoUrl) {
-                        webView.tag = videoUrl
-                        webView.loadDataWithBaseURL(
-                            baseUrl,
-                            videoHtml,
-                            "text/html",
-                            "UTF-8",
-                            null
-                        )
+                update = { playerView ->
+                    val currentUrl = playerView.tag as? String
+                    if (currentUrl != normalizedVideoUrl) {
+                        playbackError = null
+                        playerView.tag = normalizedVideoUrl
+                        playerView.player?.apply {
+                            setMediaItem(MediaItem.fromUri(normalizedVideoUrl))
+                            prepare()
+                            playWhenReady = true
+                        }
                     }
                 },
-                onRelease = { webView ->
-                    webView.apply {
-                        stopLoading()
-                        loadUrl("about:blank")
-                        clearHistory()
-                        destroy()
-                    }
+                onRelease = { playerView ->
+                    playerView.player?.release()
+                    playerView.player = null
                 }
             )
             Box(
@@ -1121,61 +1149,39 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
                     .align(Alignment.TopStart)
                     .padding(10.dp)
             ) {
-                Badge(text = if (videoUrl.toYouTubeEmbedUrl() != null) "YouTube" else "MP4")
+                Badge(text = "MP4")
+            }
+            if (playbackError != null) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = playbackError ?: "",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    TextButton(
+                        colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
+                        onClick = {
+                            openExternalVideo(context, normalizedVideoUrl)
+                        }
+                    ) {
+                        Text(
+                            text = "Open externally",
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private fun buildExerciseVideoHtml(videoUrl: String): String {
-    val youtubeEmbedUrl = videoUrl.toYouTubeEmbedUrl()
-    val playerMarkup = if (youtubeEmbedUrl != null) {
-        """
-        <iframe
-            src="$youtubeEmbedUrl"
-            title="Exercise video"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            allowfullscreen>
-        </iframe>
-        """.trimIndent()
-    } else {
-        """
-        <video controls autoplay muted loop playsinline preload="metadata">
-            <source src="$videoUrl" type="video/mp4">
-        </video>
-        """.trimIndent()
-    }
-
-    return """
-    <!doctype html>
-    <html>
-        <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <style>
-                html, body {
-                    margin: 0;
-                    width: 100%;
-                    height: 100%;
-                    overflow: hidden;
-                    background: #000000;
-                }
-                iframe, video {
-                    width: 100%;
-                    height: 100%;
-                    border: 0;
-                    object-fit: contain;
-                    background: #000000;
-                }
-            </style>
-        </head>
-        <body>
-            $playerMarkup
-        </body>
-    </html>
-    """.trimIndent()
-}
-
-private fun String.toYouTubeEmbedUrl(): String? {
+private fun String.toYouTubeWatchUrl(): String? {
     val trimmed = trim()
     val videoId = when {
         "youtube.com/shorts/" in trimmed -> trimmed.substringAfter("youtube.com/shorts/").substringBefore("?").substringBefore("/")
@@ -1186,7 +1192,22 @@ private fun String.toYouTubeEmbedUrl(): String? {
     }?.takeIf { it.isNotBlank() }
 
     return videoId?.let { id ->
-        "https://www.youtube.com/embed/$id?playsinline=1&rel=0&modestbranding=1&autoplay=0"
+        "https://www.youtube.com/watch?v=$id"
+    }
+}
+
+private fun openExternalVideo(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+        if (context !is Activity) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        // Ignore if the device has no handler for the URL.
     }
 }
 
