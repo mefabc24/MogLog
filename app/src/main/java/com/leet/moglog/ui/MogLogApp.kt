@@ -17,6 +17,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.room.Room
@@ -1366,105 +1368,106 @@ private fun AiScreen(services: MogLogServices) {
         }
     }
 
-    AppScreen(
-        scrollState = scrollState,
-        footer = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ChatSessionBar(
-                    sessions = sessions,
-                    activeSession = activeSession,
-                    onNewChat = ::createNewChat,
-                    onOpenChat = ::openChat,
-                    onDeleteActive = ::deleteCurrentChat
+    fun submitMessage() {
+        val message = input.trim()
+        if (message.isBlank()) {
+            errorText = "Bitte gib eine Nachricht ein."
+            return
+        }
+        input = ""
+        errorText = null
+        val session = activeSession ?: return
+        val requestHistory = messages
+            .filterNot { it.id == greetingMessage().id }
+            .plus(ChatMessage(role = ROLE_USER, content = message))
+            .map { chatMessage ->
+                AiChatTurn(
+                    role = chatMessage.role,
+                    content = chatMessage.content
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    DarkTextField(
-                        modifier = Modifier.weight(1f),
-                        value = input,
-                        onValueChange = { input = it },
-                        placeholder = if (isBusy) "Coach is processing..." else "Enter command or ask coach...",
-                        minLines = 1,
-                        enabled = !isBusy
-                    )
-                    TextButton(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Brush.linearGradient(listOf(Primary, PrimaryDark))),
-                        enabled = !isBusy,
-                        onClick = {
-                            val message = input.trim()
-                            if (message.isBlank()) {
-                                errorText = "Bitte gib eine Nachricht ein."
-                                return@TextButton
-                            }
-                            input = ""
-                            errorText = null
-                            val session = activeSession ?: return@TextButton
-                            val requestHistory = messages
-                                .filterNot { it.id == greetingMessage().id }
-                                .plus(ChatMessage(role = ROLE_USER, content = message))
-                                .map { chatMessage ->
-                                    AiChatTurn(
-                                        role = chatMessage.role,
-                                        content = chatMessage.content
-                                    )
-                                }
-                            messages = messages.filterNot { it.id == greetingMessage().id } +
-                                ChatMessage(role = ROLE_USER, content = message)
-                            scope.launch {
-                                isWaiting = true
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        services.aiChatRepository.addMessage(session.id, ROLE_USER, message)
-                                    }
-                                    loadChatState(session.id)
-                                    val answer = withContext(Dispatchers.IO) {
-                                        services.aiService.sendMessages(requestHistory)
-                                    }
-                                    animateAssistantResponse(answer)
-                                } catch (error: Exception) {
-                                    val text = error.message ?: "Unbekannter Fehler"
-                                    errorText = text
-                                    messages = messages + ChatMessage(
-                                        role = ROLE_ASSISTANT,
-                                        content = "Fehler: $text"
-                                    )
-                                } finally {
-                                    isWaiting = false
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Filled.Send, contentDescription = "Send")
-                        }
-                    }
+            }
+        messages = messages.filterNot { it.id == greetingMessage().id } +
+            ChatMessage(role = ROLE_USER, content = message)
+        scope.launch {
+            isWaiting = true
+            try {
+                withContext(Dispatchers.IO) {
+                    services.aiChatRepository.addMessage(session.id, ROLE_USER, message)
                 }
+                loadChatState(session.id)
+                val answer = withContext(Dispatchers.IO) {
+                    services.aiService.sendMessages(requestHistory)
+                }
+                animateAssistantResponse(answer)
+            } catch (error: Exception) {
+                val text = error.message ?: "Unbekannter Fehler"
+                errorText = text
+                messages = messages + ChatMessage(
+                    role = ROLE_ASSISTANT,
+                    content = "Fehler: $text"
+                )
+            } finally {
+                isWaiting = false
             }
         }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    listOf(Background, Color(0xFF171111), Background)
+                )
+            )
+            .imePadding()
     ) {
-        AiTitlePanel()
-        AiStatusBar()
-        messages.forEachIndexed { index, message ->
-            MessageBubble(
-                message = message,
-                showCursor = isTyping && index == messages.lastIndex && message.role == ROLE_ASSISTANT
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(top = 12.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AppHeader()
+            AiTitlePanel()
+            AiStatusBar()
+            ChatSessionBar(
+                sessions = sessions,
+                activeSession = activeSession,
+                onNewChat = ::createNewChat,
+                onOpenChat = ::openChat,
+                onDeleteActive = ::deleteCurrentChat
             )
         }
-        if (isWaiting) {
-            WaitingBubble()
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(scrollState)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            messages.forEachIndexed { index, message ->
+                MessageBubble(
+                    message = message,
+                    showCursor = isTyping && index == messages.lastIndex && message.role == ROLE_ASSISTANT
+                )
+            }
+            if (isWaiting) {
+                WaitingBubble()
+            }
+            errorText?.let {
+                Text(text = it, color = Danger)
+            }
         }
-        errorText?.let {
-            Text(text = it, color = Danger)
-        }
+
+        ChatComposer(
+            input = input,
+            isBusy = isBusy,
+            onInputChange = { input = it },
+            onSubmit = ::submitMessage
+        )
     }
 }
 
@@ -1477,6 +1480,8 @@ private fun ChatSessionBar(
     onOpenChat: (AiChatSession) -> Unit,
     onDeleteActive: () -> Unit
 ) {
+    val sessionScrollState = rememberScrollState()
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1485,8 +1490,10 @@ private fun ChatSessionBar(
         ) {
             Text(
                 modifier = Modifier.weight(1f),
-                text = "CHAT MEMORY",
+                text = activeSession?.title?.uppercase() ?: "CHAT MEMORY",
                 color = Primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
             )
             Box(
@@ -1518,14 +1525,17 @@ private fun ChatSessionBar(
                 )
             }
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(sessionScrollState),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            sessions.take(5).forEach { session ->
+            sessions.forEach { session ->
                 val active = session.id == activeSession?.id
                 Box(
                     modifier = Modifier
+                        .width(132.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(if (active) PrimarySoft else Surface)
                         .border(BorderStroke(1.dp, if (active) Primary else Border), RoundedCornerShape(2.dp))
@@ -1537,11 +1547,66 @@ private fun ChatSessionBar(
                         text = session.title.uppercase(),
                         color = if (active) Accent else TextMuted,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black
                         )
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatComposer(
+    input: String,
+    isBusy: Boolean,
+    onInputChange: (String) -> Unit,
+    onSubmit: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.horizontalGradient(
+                    listOf(Color(0xE0101010), Color(0xC2171111))
+                )
+            )
+            .border(BorderStroke(1.dp, Border))
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DarkTextField(
+                modifier = Modifier.weight(1f),
+                value = input,
+                onValueChange = onInputChange,
+                placeholder = if (isBusy) "Coach is processing..." else "Enter command or ask coach...",
+                minLines = 1,
+                enabled = !isBusy
+            )
+            TextButton(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Brush.linearGradient(listOf(Primary, PrimaryDark))),
+                enabled = !isBusy,
+                onClick = onSubmit,
+                colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(Icons.Filled.Send, contentDescription = "Send")
                 }
             }
         }
