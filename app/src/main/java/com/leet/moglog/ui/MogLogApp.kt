@@ -1,9 +1,11 @@
 package com.leet.moglog.ui
 
 import android.content.Context
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -1064,34 +1066,10 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
             }
         } else {
             val videoHtml = remember(videoUrl) {
-                """
-                <!doctype html>
-                <html>
-                    <head>
-                        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                        <style>
-                            html, body {
-                                margin: 0;
-                                width: 100%;
-                                height: 100%;
-                                overflow: hidden;
-                                background: #000000;
-                            }
-                            video {
-                                width: 100%;
-                                height: 100%;
-                                object-fit: contain;
-                                background: #000000;
-                            }
-                        </style>
-                    </head>
-                    <body>
-                        <video controls autoplay muted loop playsinline preload="metadata">
-                            <source src="$videoUrl" type="video/mp4">
-                        </video>
-                    </body>
-                </html>
-                """.trimIndent()
+                buildExerciseVideoHtml(videoUrl)
+            }
+            val baseUrl = remember(videoUrl) {
+                if (videoUrl.toYouTubeEmbedUrl() != null) "https://www.youtube.com" else videoUrl
             }
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -1099,15 +1077,17 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
                     WebView(context).apply {
                         setBackgroundColor(android.graphics.Color.BLACK)
                         webChromeClient = WebChromeClient()
+                        webViewClient = WebViewClient()
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         settings.loadsImagesAutomatically = true
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         tag = videoUrl
                         loadDataWithBaseURL(
-                            videoUrl,
+                            baseUrl,
                             videoHtml,
                             "text/html",
                             "UTF-8",
@@ -1119,7 +1099,7 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
                     if (webView.tag != videoUrl) {
                         webView.tag = videoUrl
                         webView.loadDataWithBaseURL(
-                            videoUrl,
+                            baseUrl,
                             videoHtml,
                             "text/html",
                             "UTF-8",
@@ -1141,9 +1121,72 @@ private fun ExerciseVideoPlayer(videoUrl: String?) {
                     .align(Alignment.TopStart)
                     .padding(10.dp)
             ) {
-                Badge(text = "MP4")
+                Badge(text = if (videoUrl.toYouTubeEmbedUrl() != null) "YouTube" else "MP4")
             }
         }
+    }
+}
+
+private fun buildExerciseVideoHtml(videoUrl: String): String {
+    val youtubeEmbedUrl = videoUrl.toYouTubeEmbedUrl()
+    val playerMarkup = if (youtubeEmbedUrl != null) {
+        """
+        <iframe
+            src="$youtubeEmbedUrl"
+            title="Exercise video"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowfullscreen>
+        </iframe>
+        """.trimIndent()
+    } else {
+        """
+        <video controls autoplay muted loop playsinline preload="metadata">
+            <source src="$videoUrl" type="video/mp4">
+        </video>
+        """.trimIndent()
+    }
+
+    return """
+    <!doctype html>
+    <html>
+        <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <style>
+                html, body {
+                    margin: 0;
+                    width: 100%;
+                    height: 100%;
+                    overflow: hidden;
+                    background: #000000;
+                }
+                iframe, video {
+                    width: 100%;
+                    height: 100%;
+                    border: 0;
+                    object-fit: contain;
+                    background: #000000;
+                }
+            </style>
+        </head>
+        <body>
+            $playerMarkup
+        </body>
+    </html>
+    """.trimIndent()
+}
+
+private fun String.toYouTubeEmbedUrl(): String? {
+    val trimmed = trim()
+    val videoId = when {
+        "youtube.com/shorts/" in trimmed -> trimmed.substringAfter("youtube.com/shorts/").substringBefore("?").substringBefore("/")
+        "youtube.com/watch" in trimmed -> trimmed.substringAfter("v=", "").substringBefore("&").substringBefore("?")
+        "youtu.be/" in trimmed -> trimmed.substringAfter("youtu.be/").substringBefore("?").substringBefore("/")
+        "youtube.com/embed/" in trimmed -> trimmed.substringAfter("youtube.com/embed/").substringBefore("?").substringBefore("/")
+        else -> null
+    }?.takeIf { it.isNotBlank() }
+
+    return videoId?.let { id ->
+        "https://www.youtube.com/embed/$id?playsinline=1&rel=0&modestbranding=1&autoplay=0"
     }
 }
 
