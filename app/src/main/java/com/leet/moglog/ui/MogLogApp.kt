@@ -56,7 +56,6 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
@@ -406,12 +405,6 @@ private fun AppHeader() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Icon(
-            imageVector = Icons.Filled.Menu,
-            contentDescription = "Menu",
-            tint = Primary,
-            modifier = Modifier.size(22.dp)
-        )
         Text(
             modifier = Modifier.weight(1f),
             text = "MOG LOG",
