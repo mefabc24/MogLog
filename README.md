@@ -3,25 +3,24 @@
 MogLog is a fitness and workout planning application for Android,
 developed as a university team project at Reutlingen University.
 
-The project focuses on personalized workout planning, exercise
-management and AI-assisted fitness guidance.
+The main focus of the project was the development of the
+underlying application logic, data models and persistence layer,
+rather than a fully functional user interface.
 
 ## Features
 
 - User and training profile management
 - Rule-based workout plan generation
 - Training splits and workout templates
-- Exercise catalog with filtering
-- Local data persistence
+- Exercise catalog and filtering
+- Local database persistence
 - AI-powered fitness chat
-- Jetpack Compose UI prototype
-- Unit tests for workout generation and exercise filtering
+- Unit tests for core application logic
 
 ## Tech Stack
 
 - Kotlin
 - Jetpack Compose
-- Material 3
 - Room / SQLite
 - OkHttp
 - Gson
@@ -30,17 +29,17 @@ management and AI-assisted fitness guidance.
 
 ## Project Status
 
-MogLog is a university project prototype.
-Core domain logic and data persistence are implemented, while
-parts of the user interface remain at the prototype stage.
+The project primarily focuses on backend and domain logic.
+The Jetpack Compose frontend serves as a UI prototype and
+is not yet fully connected to the underlying application logic.
 
 ## Getting Started
 
 Open the project in Android Studio, sync the Gradle dependencies
 and run the application on an Android device or emulator.
 
-The AI chat requires an API key for the Academic Cloud AI service.
-Configure it locally in `local.properties`:
+The AI chat requires an Academic Cloud AI API key, which can
+be configured in `local.properties`:
 
     AI_API_KEY=your_api_key
 
